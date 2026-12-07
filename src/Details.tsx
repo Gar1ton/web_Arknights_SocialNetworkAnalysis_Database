@@ -22,7 +22,10 @@ import { avatarUrl } from "./archives";
 import { ReportButton } from "./report/ReportDialog";
 import type { ReportTarget } from "./report/report";
 import { HistoryChart, HistoryKey } from "./charts";
-import { BEN, POW, SEQ, type StateRow } from "./model/types";
+import { BEN, FLAGS, POW, SEQ, type Mbti, type StateRow } from "./model/types";
+import PairTable from "./PairTable";
+import MbtiCard from "./Mbti";
+import { personOf } from "./model/atlas";
 function Metric({ value, label }: { value: number | string; label: string }) {
   return (
     <div className="metric">
@@ -132,6 +135,7 @@ function DirectionBlock({
       {rows.length > 0 && (
         <HistoryChart
           rows={rows.map((r) => [r[SEQ], r[BEN], r[POW]])}
+          turns={rows.filter((r) => ((r[FLAGS] ?? 0) & 1) !== 0).map((r) => r[SEQ])}
           m={timeline.m}
           cur={timeline.cur}
           position={timeline.position}
@@ -213,6 +217,7 @@ export function EdgeDetail({
             onClick={() => onReport({ kind: "edge", edgeId: edge.id })}
           />
         </div>
+        <PairTable a={personOf(a.id)} b={personOf(b.id)} />
         <div className="detail-metrics">
           <Metric
             value={edge.events}
@@ -336,7 +341,13 @@ export function NodeDetail({
   onEdge,
   onEgo,
   onReport,
+  mbti,
+  mbtiSample,
+  mbtiReady,
 }: {
+  mbti?: Mbti;
+  mbtiSample?: boolean;
+  mbtiReady?: boolean;
   node: AtlasNode;
   graphEdges: AtlasEdge[];
   byId: Map<string, AtlasNode>;
@@ -359,7 +370,6 @@ export function NodeDetail({
     towards(e, e.source === node.id ? e.target : e.source),
   );
   const color = communityColor(node.community, communities);
-  const scored = node.profile.bigFive.some((v) => v != null);
   const en = lang() === "en";
   return (
     <>
@@ -396,9 +406,11 @@ export function NodeDetail({
             onClick={() => onReport({ kind: "node", nodeId: node.id })}
           />
         </div>
-        <p className="detail-prose" lang="zh-CN">
-          {node.profile.description || t("暂无性格简述。", "No profile yet.")}
-        </p>
+        {node.profile.description && (
+          <p className="detail-prose" lang="zh-CN">
+            {node.profile.description}
+          </p>
+        )}
         {en && node.profile.description && (
           <p className="control-note">
             Profile notes are written in Chinese for now.
@@ -427,39 +439,10 @@ export function NodeDetail({
           <ArrowUpRight size={15} />
         </a>
         <h3 className="mini-heading">
-          {t("大五人格", "Big Five")} <span>0–100</span>
+          {t("性格类型（MBTI）", "Personality type (MBTI)")}
+          <span>{t("综合全部剧情", "over all stories")}</span>
         </h3>
-        {scored ? (
-          <>
-            <div className="traits">
-              {bigFiveNames().map((label, i) => {
-                const v = node.profile.bigFive[i];
-                return (
-                  <div key={label} className={v == null ? "unscored" : ""}>
-                    <span>{label}</span>
-                    <div>
-                      <i style={{ width: (v ?? 0) + "%" }} />
-                    </div>
-                    <b>{v == null ? "—" : `${v} ${level(v)}`}</b>
-                  </div>
-                );
-              })}
-            </div>
-            <p className="control-note">
-              {t(
-                `从全部剧情的开头累积到这段剧情的${where}，时间轴移动时会跟着变。`,
-                `Accumulated from the first story up to ${where} of this one; it moves with the timeline.`,
-              )}
-            </p>
-          </>
-        ) : (
-          <p className="control-note">
-            {t(
-              "到这里为止台词还太少，未做人格评分。",
-              "Too few lines up to here to score a personality.",
-            )}
-          </p>
-        )}
+        <MbtiCard mbti={mbti} sample={mbtiSample} ready={mbtiReady} compact />
         <h3 className="mini-heading">
           {t("人际态度（IPC）", "Interpersonal circumplex (IPC)")}{" "}
           <span>

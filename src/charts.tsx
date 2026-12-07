@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { type Octant, octantName, octants } from "./data";
 import { t } from "./i18n";
 /**
@@ -147,8 +147,11 @@ export function HistoryChart({
   cur,
   position,
   onSeek,
+  turns = [],
 }: {
   rows: [number, number, number][];
+  /** Positions where the attitude took a clear turn. */
+  turns?: number[];
   m: number;
   cur: number;
   position: (pos: number) => string;
@@ -213,6 +216,15 @@ export function HistoryChart({
         ))}
         <path d={stepPath(ben, sx, sy, m)} className="history-line" stroke={affectColor} />
         <path d={stepPath(pow, sx, sy, m)} className="history-line dashed" stroke={powerColor} />
+        {turns.map((pos) => (
+          <path
+            key={"turn" + pos}
+            d={`M${sx(pos)},${T - 1} l-3,-5 h6 z`}
+            className="history-turn"
+          >
+            <title>{t("转折：", "Turn: ") + position(pos)}</title>
+          </path>
+        ))}
         {hx !== null && <line x1={hx} x2={hx} y1={T} y2={H - B} className="timeline-hover" />}
         <line x1={sx(cur)} x2={sx(cur)} y1={T - 4} y2={H - B + 2} className="history-now" />
         <text x={L} y={H - 3} className="chart-tick">1</text>
@@ -484,6 +496,209 @@ export function DotStrip({
           </button>
         ))}
       </div>
+      <Tip tip={tip} />
+    </div>
+  );
+}
+/** One story on a StoryLines chart. */
+export interface StoryPoint {
+  label: string;
+  /** Short place in the story list, e.g. "主线 · 第8章". */
+  code: string;
+  /** Category colour for the strip under the plot. */
+  color: string;
+  /** A short tick label for landmark stories (main chapters), or "". */
+  tick: string;
+  given?: number;
+  got?: number;
+}
+const GIVEN = "#dba0b0",
+  GOT = "#94c4b2";
+/** Centered mean over up to `w` neighbouring defined values on each side; null where the series has no value. */
+function trend(vals: (number | undefined)[], w: number) {
+  return vals.map((v, i) => {
+    if (v === undefined) return null;
+    let s = 0,
+      n = 0;
+    for (let j = Math.max(0, i - w); j <= Math.min(vals.length - 1, i + w); j++)
+      if (vals[j] !== undefined) {
+        s += vals[j]!;
+        n++;
+      }
+    return s / n;
+  });
+}
+const pathOf = (pts: ([number, number] | null)[]) => {
+  let d = "",
+    pen = false;
+  for (const p of pts) {
+    if (!p) continue;
+    d += (pen ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1);
+    pen = true;
+  }
+  return d;
+};
+/**
+ * Two series over the stories in story order: what one side gives and what it receives, −1…+1. Faint dots and a
+ * thin line are the story values, the bold line a running mean of neighbouring stories; the area above zero is
+ * tinted friendly, below hostile. The strip under the plot gives each story's category. Hover reads a story, click
+ * opens it.
+ */
+export function StoryLines({
+  rows,
+  names,
+  onPick,
+  height = 210,
+  smooth = 2,
+  axis = [t("友善", "friendly"), t("中性", "neutral"), t("敌对", "hostile")],
+  words,
+}: {
+  rows: StoryPoint[];
+  /** Labels at +1, 0 and −1. */
+  axis?: [string, string, string];
+  /** Value in words for the readout; affiliation words by default. */
+  words?: (v: number) => string;
+  /** Readout names of the two series. */
+  names: [string, string];
+  onPick: (i: number) => void;
+  height?: number;
+  smooth?: number;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(720);
+  const [hover, setHover] = useState<number | null>(null);
+  const [tip, setTip] = useState<Readout>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.max(280, e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const L = 52,
+    R = 10,
+    T = 10,
+    STRIP = 6,
+    B = 30;
+  const H = height;
+  const n = rows.length;
+  const step = (width - L - R) / Math.max(1, n);
+  const sx = (i: number) => L + step * (i + 0.5);
+  const sy = (v: number) => T + ((1 - v) / 2) * (H - T - B);
+  const series = (["given", "got"] as const).map((k) => rows.map((r) => r[k]));
+  const lines = series.map((vals) => ({
+    raw: pathOf(vals.map((v, i) => (v === undefined ? null : [sx(i), sy(v)]))),
+    trend: pathOf(trend(vals, smooth).map((v, i) => (v === null ? null : [sx(i), sy(v)]))),
+  }));
+  const ticks: { i: number; text: string }[] = [];
+  let lastX = -Infinity;
+  rows.forEach((r, i) => {
+    if (r.tick && sx(i) - lastX >= 22) {
+      ticks.push({ i, text: r.tick });
+      lastX = sx(i);
+    }
+  });
+  const word = words ?? ((v: number) =>
+    v >= 0.45 ? t("很友善", "very friendly") : v >= 0.15 ? t("友善", "friendly") : v > -0.15 ? t("中性", "neutral") : v > -0.45 ? t("偏冷", "cool") : t("敌对", "hostile"));
+  const at = (e: { clientX: number; currentTarget: SVGSVGElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const i = Math.floor((e.clientX - r.left - L) / step);
+    return i >= 0 && i < n ? i : null;
+  };
+  const zero = sy(0);
+  return (
+    <div className="story-lines" ref={box}>
+      <svg
+        width={width}
+        height={H}
+        viewBox={`0 0 ${width} ${H}`}
+        role="img"
+        aria-label={t("各段剧情的友善度走势", "Affiliation story by story")}
+        onPointerMove={(e) => {
+          const i = at(e);
+          setHover(i);
+          if (i === null) return setTip(null);
+          const r = rows[i];
+          const box = e.currentTarget.getBoundingClientRect();
+          setTip({
+            x: e.clientX - box.left,
+            y: e.clientY - box.top - 14,
+            lines: [
+              <b key="t">{r.label}</b>,
+              <small key="c">{r.code}</small>,
+              r.given !== undefined && (
+                <span key="g">
+                  <i style={{ background: GIVEN }} />
+                  {names[0]} <b>{signed(r.given)}</b> {word(r.given)}
+                </span>
+              ),
+              r.got !== undefined && (
+                <span key="r">
+                  <i style={{ background: GOT }} />
+                  {names[1]} <b>{signed(r.got)}</b> {word(r.got)}
+                </span>
+              ),
+              <small key="k">{t("点击打开这段剧情", "Click to open this story")}</small>,
+            ].filter(Boolean),
+          });
+        }}
+        onPointerLeave={() => {
+          setHover(null);
+          setTip(null);
+        }}
+        onClick={(e) => {
+          const i = at(e);
+          if (i !== null) onPick(i);
+        }}
+      >
+        <rect x={L} y={T} width={width - L - R} height={zero - T} className="story-lines-warm" />
+        <rect x={L} y={zero} width={width - L - R} height={sy(-1) - zero} className="story-lines-cold" />
+        {[1, 0.5, 0, -0.5, -1].map((v) => (
+          <line key={v} x1={L} x2={width - R} y1={sy(v)} y2={sy(v)} className={v ? "chart-grid" : "chart-zero"} strokeDasharray={Math.abs(v) === 0.5 ? "2 3" : undefined} />
+        ))}
+        {(
+          [
+            [1, axis[0]],
+            [0, axis[1]],
+            [-1, axis[2]],
+          ] as const
+        ).map(([v, label]) => (
+          <text key={v} x={L - 8} y={sy(v) + 3} textAnchor="end" className="story-lines-axis">
+            {label}
+          </text>
+        ))}
+        {hover !== null && <rect x={sx(hover) - step / 2} y={T} width={step} height={H - T - B + STRIP + 2} className="story-lines-hover" />}
+        {lines.map((l, k) => (
+          <g key={k} stroke={k ? GOT : GIVEN} fill="none">
+            <path d={l.raw} strokeWidth={1} opacity={0.3} />
+            <path d={l.trend} strokeWidth={2.2} strokeLinejoin="round" strokeLinecap="round" />
+          </g>
+        ))}
+        {series.map((vals, k) =>
+          vals.map((v, i) =>
+            v === undefined ? null : (
+              <circle
+                key={k + "-" + i}
+                cx={sx(i)}
+                cy={sy(v)}
+                r={hover === i ? 4 : 2.4}
+                fill={k ? "#19151d" : GIVEN}
+                stroke={k ? GOT : "none"}
+                strokeWidth={1.3}
+                opacity={hover === null || hover === i ? 0.9 : 0.45}
+              />
+            ),
+          ),
+        )}
+        {rows.map((r, i) => (
+          <rect key={i} x={L + step * i + 0.5} y={H - B + 2} width={Math.max(1, step - 1)} height={STRIP} fill={r.color} opacity={0.7} />
+        ))}
+        {ticks.map(({ i, text }) => (
+          <text key={i} x={sx(i)} y={H - B + STRIP + 13} textAnchor="middle" className="story-lines-tick">
+            {text}
+          </text>
+        ))}
+      </svg>
       <Tip tip={tip} />
     </div>
   );

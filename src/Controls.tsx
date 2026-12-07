@@ -14,6 +14,13 @@ type Props = {
   setAll: (s: Settings) => void;
   onExport: () => void;
   onReset: () => void;
+  /**
+   * The page draws the network from prepared positions (the full-story table): the layout choices and sliders,
+   * which only drive the live layout, are replaced by a note there.
+   */
+  layoutFixed?: boolean;
+  /** What the page says instead of the layout options, when it is not the full table's note. */
+  layoutNote?: string;
 };
 export function Range({
   label,
@@ -87,7 +94,11 @@ export default function Controls({
   setAll,
   onExport,
   onReset,
+  layoutFixed,
+  layoutNote,
 }: Props) {
+  // A preset changes the look, never what the page has filtered: the people shown stay the same.
+  const keep = { animate: s.animate, minMessages: s.minMessages, minWeight: s.minWeight, named: s.named };
   return (
     <>
       <div className="panel-heading">
@@ -109,7 +120,7 @@ export default function Controls({
         <section className="control-section">
           <h3>{t("快速预设", "Presets")}</h3>
           <div className="preset-row">
-            <button onClick={() => setAll({ ...defaults, animate: s.animate })}>
+            <button onClick={() => setAll({ ...defaults, ...keep })}>
               {t("默认", "Default")}
             </button>
             <button
@@ -121,7 +132,7 @@ export default function Controls({
                   mode: "chord",
                   opacity: 0.5,
                   particles: 900,
-                  animate: s.animate,
+                  ...keep,
                 })
               }
             >
@@ -131,55 +142,66 @@ export default function Controls({
         </section>
         <section className="control-section">
           <h3>{t("布局", "Layout")}</h3>
-          <div className="select-control">
-            {t("布局方式", "Layout")}
-            <Select
-              aria-label={t("布局方式", "Layout")}
-              value={s.layout}
-              onChange={(e) =>
-                update("layout", e.target.value as Settings["layout"])
-              }
-            >
-              <option value="organic">
-                {t("按社群聚集", "Grouped by community")}
-              </option>
-              <option value="force">{t("自由分布", "Free")}</option>
-              <option value="circular">{t("环形排列", "Circle")}</option>
-            </Select>
-          </div>
-          <Range
-            label={t("节点之间的距离", "Node spacing")}
-            value={s.repulsion}
-            min={50}
-            max={500}
-            onChange={(v) => update("repulsion", v)}
-          />
-          <Range
-            label={t("向中心聚拢", "Pull to centre")}
-            value={s.gravity}
-            min={0.1}
-            max={2}
-            step={0.05}
-            onChange={(v) => update("gravity", v)}
-          />
-          <Range
-            label={t("连线长度", "Link length")}
-            value={s.distance}
-            min={30}
-            max={180}
-            onChange={(v) => update("distance", v)}
-          />
-          <Toggle
-            label={t("防止节点重叠", "Prevent overlap")}
-            checked={s.overlap}
-            onChange={(v) => update("overlap", v)}
-          />
+          {layoutFixed ? (
+            <p className="control-note">
+              {layoutNote ?? t(
+                "全图里每个人的位置是预先排好的：上千人当场排布会让页面卡顿，所以这里没有布局选项。想换个看法，可以切到上方的「关系圈」或「环形图」。",
+                "In the Network view everyone's place is laid out in advance, since placing a thousand people live would stall the page, so there are no layout options here. For another view, switch to Circle or Chord above.",
+              )}
+            </p>
+          ) : (
+            <>
+            <div className="select-control">
+              {t("布局方式", "Layout")}
+              <Select
+                aria-label={t("布局方式", "Layout")}
+                value={s.layout}
+                onChange={(e) =>
+                  update("layout", e.target.value as Settings["layout"])
+                }
+              >
+                <option value="organic">
+                  {t("按社群聚集", "Grouped by community")}
+                </option>
+                <option value="force">{t("自由分布", "Free")}</option>
+                <option value="circular">{t("环形排列", "Circle")}</option>
+              </Select>
+            </div>
+            <Range
+              label={t("节点之间的距离", "Node spacing")}
+              value={s.repulsion}
+              min={50}
+              max={500}
+              onChange={(v) => update("repulsion", v)}
+            />
+            <Range
+              label={t("向中心聚拢", "Pull to centre")}
+              value={s.gravity}
+              min={0.1}
+              max={2}
+              step={0.05}
+              onChange={(v) => update("gravity", v)}
+            />
+            <Range
+              label={t("连线长度", "Link length")}
+              value={s.distance}
+              min={30}
+              max={180}
+              onChange={(v) => update("distance", v)}
+            />
+            <Toggle
+              label={t("防止节点重叠", "Prevent overlap")}
+              checked={s.overlap}
+              onChange={(v) => update("overlap", v)}
+            />
+            </>
+          )}
           <Toggle
             label={t("锁定节点位置", "Lock node positions")}
             checked={s.locked}
             onChange={(v) => update("locked", v)}
           />
-          {(s.layout === "circular" || s.mode !== "network" || s.locked) && (
+          {!layoutFixed && (s.layout === "circular" || s.mode !== "network" || s.locked) && (
             <p className="control-note">
               {t(
                 "以上三项只在「全图」视图、非环形排列且未锁定时生效。",

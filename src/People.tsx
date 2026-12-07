@@ -5,18 +5,45 @@ import FlowField from "./FlowField";
 import LangSwitch from "./LangSwitch";
 import Select from "./Select";
 import { IndexSwitch } from "./Library";
-import { archiveCode, archiveTitle, avatarUrl, dataVersion } from "./archives";
-import { bigFiveNames, level, octantName, octantKeys, octants } from "./data";
+import { archiveCode, archiveTitle, avatarUrl, categories, categoryName, dataVersion } from "./archives";
+import { octantName, octantKeys, octants } from "./data";
+import MbtiCard from "./Mbti";
+import PairTable, { BpChips, KindChip, tx, usePairs } from "./PairTable";
 import { locale, plural, t } from "./i18n";
 import { type Settings, showcaseFlow } from "./settings";
 import type { Core } from "./model/load";
-import { BEN, OBS, POW, SUB, TYPE, type FinalRow } from "./model/types";
+import { BEN, OBS, POW, SUB, TYPE, type FinalRow, type StoryMeta } from "./model/types";
 import { storyAtQueue } from "./model/model";
 import { toHundred } from "./model/atlas";
 import { personAlt, personName, scopeName, type Catalog } from "./model/catalog";
-import { DotStrip, TraitLine } from "./charts";
+import { StoryLines, type StoryPoint, TraitLine } from "./charts";
 import { personHash, storyHash } from "./routes";
 const PAGE = 48;
+const CATEGORY_COLOR: Record<string, string> = { 主线: "#d3a6a0", 活动: "#7fa9a5", 密录: "#8796b8" };
+/** A story as a StoryLines column: category colour, main chapters ticked by number. */
+const storyPoint = (s: StoryMeta, given?: number, got?: number): StoryPoint => {
+  const chapter = s.category === "主线" ? s.code.match(/第(\d+)章/)?.[1] : undefined;
+  return {
+    label: archiveTitle(s),
+    code: archiveCode(s),
+    color: CATEGORY_COLOR[s.category] ?? "#8b7886",
+    tick: chapter === undefined ? "" : t(`${+chapter}章`, `EP${+chapter}`),
+    given,
+    got,
+  };
+};
+function CategoryKey() {
+  return (
+    <>
+      {categories.filter((c) => c !== "密录").map((c) => (
+        <span key={c}>
+          <i className="swatch" style={{ background: CATEGORY_COLOR[c] }} />
+          {categoryName(c)}
+        </span>
+      ))}
+    </>
+  );
+}
 const num = (n: number) => n.toLocaleString(locale());
 const signed = (v: number) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2);
 const traitColors = ["#ddb780", "#94c4b2", "#dba0b0", "#92b0db", "#a596c4"];
@@ -203,8 +230,6 @@ export default function People({
       </div>
       <div className="person-grid">
         {list.slice(0, shown).map(({ p, relations, stories }, i) => {
-          const persona = core.people.persona[String(p)];
-          const last = persona?.h[persona.h.length - 1]?.[1];
           return (
             <a
               key={p}
@@ -228,12 +253,8 @@ export default function People({
                   {stories.length} <small>{t("段剧情", stories.length === 1 ? "story" : "stories")}</small>
                 </span>
               </span>
-              {last && (
-                <span className="person-card-ocean" aria-hidden="true">
-                  {last.map((v, k) => (
-                    <i key={k} style={{ height: `${toHundred(v) ?? 0}%`, background: traitColors[k], opacity: v == null ? 0.2 : 0.8 }} />
-                  ))}
-                </span>
+              {core.people.mbti?.[String(p)] && !/^X{4}$/.test(core.people.mbti[String(p)].t) && (
+                <span className="person-card-mbti">{core.people.mbti[String(p)].t}</span>
               )}
               <ArrowUpRight size={14} />
             </a>
@@ -328,6 +349,8 @@ function Profile({
       b = Math.max(...v);
     return a === b ? signed(a) : `${signed(a)} ～ ${signed(b)}`;
   };
+  // Operator records stay off the timelines: they are listed below, not drawn in the charts.
+  const onLine = (i: number) => stories[i].category !== "密录";
   const per = storySet.map((i) => ({
     i,
     given: mean(rows.filter((f) => f[0] === i && f[OBS] === p)),
@@ -397,88 +420,34 @@ function Profile({
       <section className="person-section two">
         <article>
           <h2 className="section-title">
-            {t("大五人格", "Big Five")} <small>0–100</small>
+            {t("性格类型", "Personality type")} <small>MBTI</small>
           </h2>
-          {last ? (
-            <>
-              <div className="traits">
-                {bigFiveNames().map((trait, k) => {
-                  const v = toHundred(last[1][k]);
-                  return (
-                    <div key={trait} className={v == null ? "unscored" : ""}>
-                      <span>{trait}</span>
-                      <div>
-                        <i style={{ width: (v ?? 0) + "%" }} />
-                      </div>
-                      <b>{v == null ? "—" : `${v} ${level(v)}`}</b>
-                    </div>
-                  );
-                })}
-              </div>
-              <p className="figure-note">
-                {t(
-                  "从第一段剧情开始累积到最后一次出场。台词太少的维度不评分，显示为“—”。",
-                  "Accumulated from the first story to the last appearance. A trait with too few lines stays unscored (“—”).",
-                )}
-              </p>
-            </>
-          ) : (
-            <p className="figure-note">{t("这位角色还没有性格评分。", "No personality scores yet.")}</p>
-          )}
+          <MbtiCard mbti={core.people.mbti?.[String(p)]} sample={core.people.sample} ready={core.manifest.info.mbti} />
         </article>
         <article>
           <h2 className="section-title">
-            {t("性格随剧情的变化", "Personality over the story")}
+            {t("主要关系", "Main relationships")} <small>{t("综合全部剧情", "over all stories")}</small>
           </h2>
-          {persona && persona.h.length > 1 ? (
-            <>
-              <div className="trait-lines">
-                {bigFiveNames().map((trait, k) => {
-                  const pts = persona.h
-                    .filter((h) => h[1][k] != null)
-                    .map((h) => [h[0], toHundred(h[1][k])!] as [number, number]);
-                  return pts.length ? (
-                    <TraitLine
-                      key={trait}
-                      name={trait}
-                      pts={pts}
-                      x0={persona.h[0][0]}
-                      x1={Math.max(persona.h[0][0] + 1, last![0])}
-                      color={traitColors[k]}
-                      where={where}
-                    />
-                  ) : null;
-                })}
-              </div>
-              <p className="figure-note">
-                {t(
-                  `横轴是剧情年代，从${where(persona.h[0][0])}到${where(last![0])}；每一级台阶是一次重新评估。悬停可以看到那一次评估所在的剧情。`,
-                  `Story order runs left to right, from ${where(persona.h[0][0])} to ${where(last![0])}; each step is one reassessment. Hover to see which story it came from.`,
-                )}
-              </p>
-            </>
-          ) : (
-            <p className="figure-note">
-              {t("评估次数太少，画不出变化。", "Too few assessments to show a change.")}
-            </p>
-          )}
+          <KindList core={core} p={p} partners={partners.map((x) => x.u)} />
         </article>
       </section>
-      {per.length > 1 && (
+      {per.filter((r) => onLine(r.i)).length > 1 && (
         <section className="person-section">
           <h2 className="section-title">{t("在各段剧情里的友善度", "Affiliation story by story")}</h2>
           <p className="chart-key">
-            <span><i className="dot-given" />{t(`${label(p)} 对别人`, `${label(p)} to others`)}</span>
-            <span><i className="dot-got" />{t(`别人对 ${label(p)}`, `others to ${label(p)}`)}</span>
+            <span><i style={{ background: "#dba0b0" }} />{t(`${label(p)} 对别人（平均）`, `${label(p)} to others (mean)`)}</span>
+            <span><i style={{ background: "#94c4b2" }} />{t(`别人对 ${label(p)}（平均）`, `others to ${label(p)} (mean)`)}</span>
+            <CategoryKey />
           </p>
-          <DotStrip
-            rows={per.map((r) => ({ label: archiveTitle(stories[r.i]), given: r.given, got: r.got }))}
-            onPick={(i) => (location.hash = storyHash(stories[per[i].i].id, p))}
+          <StoryLines
+            rows={per.filter((r) => onLine(r.i)).map((r) => storyPoint(stories[r.i], r.given, r.got))}
+            names={[t("TA 对别人", "to others"), t("别人对 TA", "from others")]}
+            onPick={(i) => (location.hash = storyHash(stories[per.filter((r) => onLine(r.i))[i].i].id, p))}
           />
           <p className="figure-note">
             {t(
-              `每一列是一段剧情（共 ${per.length} 段，按剧情年代），取剧情结束时的平均友善度，−1 敌对到 +1 友善。实心点是 TA 对别人，空心点是别人对 TA。点一列打开那段剧情，并选中 TA。`,
-              `Each column is one story (${per.length}, in story order): the mean affiliation as it ends, from −1 hostile to +1 friendly. Filled dots are what they give, hollow ones what they receive. Click a column to open that story with them selected.`,
+              `横轴是 TA 出场的 ${per.filter((r) => onLine(r.i)).length} 段主线与活动，按剧情年代排列（干员密录不列入）；纵轴是每段剧情结束时的平均友善度，上方友善、下方敌对。粗线是相邻几段的平均走势，细线和圆点是每段的实际值。底部色条标出剧情类别，数字是主线章节。悬停查看，点击打开那段剧情并选中 TA。`,
+              `Across: the ${per.filter((r) => onLine(r.i)).length} main-story chapters and events they appear in, in story order (operator records left out). Up: the mean affiliation as each story ends, friendly above, hostile below. The bold line is the trend over neighbouring stories; the thin line and dots are each story's value. The strip below gives the category, numbers mark main episodes. Hover to read, click to open the story with them selected.`,
             )}
           </p>
         </section>
@@ -567,6 +536,7 @@ function PairSection({ core, a, b, list }: { core: Core; a: number; b: number; l
     ab: list.find((f) => f[0] === i && f[OBS] === a),
     ba: list.find((f) => f[0] === i && f[OBS] === b),
   }));
+  const line = rows.filter((r) => stories[r.i].category !== "密录");
   useEffect(() => {
     document.getElementById("pair-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [a, b]);
@@ -575,21 +545,38 @@ function PairSection({ core, a, b, list }: { core: Core; a: number; b: number; l
       <h2 className="section-title">
         {label(a)} ⇄ {label(b)} <small>{t(`${idx.length} 段剧情`, plural("story", idx.length, "stories"))}</small>
       </h2>
+      <PairTable a={a} b={b} />
       <p className="chart-key">
-        <span><i className="dot-given" />{label(a)} → {label(b)}</span>
-        <span><i className="dot-got" />{label(b)} → {label(a)}</span>
+        <span><i style={{ background: "#dba0b0" }} />{label(a)} → {label(b)}</span>
+        <span><i style={{ background: "#94c4b2" }} />{label(b)} → {label(a)}</span>
+        <CategoryKey />
       </p>
-      <div className="pair-charts">
-        {([[BEN, t("友善度", "Affiliation")], [POW, t("支配度", "Dominance")]] as const).map(([k, title]) => (
+      {line.length > 0 && <div className="pair-charts">
+        {(
+          [
+            [BEN, t("友善度", "Affiliation"), undefined, undefined],
+            [
+              POW,
+              t("支配度", "Dominance"),
+              [t("主导", "dominant"), t("持平", "level"), t("顺从", "submissive")],
+              (v: number) =>
+                v >= 0.45 ? t("明显主导", "clearly leads") : v >= 0.15 ? t("略占主导", "leads a little") : v > -0.15 ? t("持平", "level") : v > -0.45 ? t("略为顺从", "defers a little") : t("明显顺从", "clearly defers"),
+            ],
+          ] as const
+        ).map(([k, title, axis, words]) => (
           <div key={k}>
             <h3 className="mini-heading">{title}</h3>
-            <DotStrip
-              rows={rows.map((r) => ({ label: archiveTitle(stories[r.i]), given: r.ab?.[k], got: r.ba?.[k] }))}
-              onPick={(i) => (location.hash = storyHash(stories[rows[i].i].id, [a, b]))}
+            <StoryLines
+              rows={line.map((r) => storyPoint(stories[r.i], r.ab?.[k], r.ba?.[k]))}
+              names={[`${label(a)} → ${label(b)}`, `${label(b)} → ${label(a)}`]}
+              axis={axis as [string, string, string] | undefined}
+              words={words}
+              height={190}
+              onPick={(i) => (location.hash = storyHash(stories[line[i].i].id, [a, b]))}
             />
           </div>
         ))}
-      </div>
+      </div>}
       <div className="story-rows">
         {rows.map((r) => (
           <a key={r.i} href={storyHash(stories[r.i].id, [a, b])}>
@@ -607,10 +594,42 @@ function PairSection({ core, a, b, list }: { core: Core; a: number; b: number; l
       </div>
       <p className="figure-note">
         {t(
-          "每段剧情里两人的关系都从零算起，所以点与点之间不是连续变化。点一列或一行，打开那段剧情并选中这两人，可以在那里看关系怎样一步步形成。",
-          "Each story starts the pair afresh, so the dots are not one continuous line. Click a column or a row to open that story with the pair selected and watch the relation form.",
+          "关系从前面的剧情一路累积下来，每个点是那段剧情结束时的状态。点一列或一行，打开那段剧情并选中这两人，可以在那里看关系怎样一步步形成。",
+          "The relation carries over from story to story; each dot is where it stands at the end of that story. Click a column or a row to open that story with the pair selected and watch the relation form.",
         )}
       </p>
     </section>
+  );
+}
+
+/** The pair kinds of a character's partners, most shared stories first; pairs too thin to tell are left out. */
+function KindList({ core, p, partners }: { core: Core; p: number; partners: number[] }) {
+  const { data } = usePairs();
+  if (!data) return <p className="figure-note">{t("读取中…", "Loading…")}</p>;
+  const rows = partners
+    .map((u) => ({ u, row: data[p < u ? `${p}-${u}` : `${u}-${p}`] }))
+    .filter((x) => x.row?.kinds)
+    .slice(0, 12);
+  if (!rows.length) return <p className="figure-note">{t("还没有看得出类型的关系。", "No relation clear enough to name yet.")}</p>;
+  return (
+    <div className="kind-list">
+      {rows.map(({ u, row }) => (
+        <div key={u} className="kind-row">
+          <a className="kind-name" href={personHash(u)} title={t("打开 TA 的角色页", "Open their page")}>
+            {personName(core, u)}
+          </a>
+          <a className="kind-pair" href={personHash(p, u)} title={t("在本页对比两人", "Compare the two on this page")}>
+            <span className="tags">
+              <BpChips row={row} core={core} only="band" />
+              {row.kinds!.map(([k, side]) => (
+                <KindChip key={k} kind={k} side={side === 1} />
+              ))}
+              <BpChips row={row} core={core} only="lead" />
+            </span>
+            <small>{tx(row.lead ?? row.kind)}</small>
+          </a>
+        </div>
+      ))}
+    </div>
   );
 }

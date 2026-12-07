@@ -34,7 +34,10 @@ export default function App() {
           setRoute(next);
           setReport(null);
         });
-        window.scrollTo({ top: 0, behavior: "instant" });
+        // A pair inside a person's page opens where the pair is compared, not at the top of the page.
+        const pair = next.page === "person" && next.other !== undefined ? document.getElementById("pair-section") : null;
+        if (pair) pair.scrollIntoView({ behavior: "instant", block: "start" });
+        else window.scrollTo({ top: 0, behavior: "instant" });
       };
       const doc = document as Document & {
         startViewTransition?: (cb: () => void) => { finished: Promise<void> };
@@ -91,10 +94,11 @@ export default function App() {
     page = <People settings={settings} core={data} catalog={catalog} />;
   else if (route.page === "person")
     page = <PersonPage settings={settings} core={data} catalog={catalog} p={route.p} other={route.other} />;
-  else if (route.page === "fullstory")
+  else if (route.page === "fullstory" || route.page === "custom")
     page = (
       <FullStory
-        key={"fullstory|" + (route.focus ?? "") + "|" + (route.pair?.join("-") ?? "")}
+        key={route.page + "|" + (route.focus ?? "") + "|" + (route.pair?.join("-") ?? "")}
+        custom={route.page === "custom"}
         core={data}
         focus={route.focus}
         pair={route.pair}
@@ -129,7 +133,7 @@ export default function App() {
     <div
       className={
         "app " +
-        (route.page === "graph" || route.page === "fullstory" ? "workspace workbench" : route.page === "home" ? "home" : "library-page") +
+        (route.page === "graph" || route.page === "fullstory" || route.page === "custom" ? "workspace workbench" : route.page === "home" ? "home" : "library-page") +
         (settings.animate ? "" : " reduced-motion")
       }
     >

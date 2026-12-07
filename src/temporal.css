@@ -1409,3 +1409,100 @@
 .fullstory .node-row {
   animation: none;
 }
+/* summary-v4 (r5.1): overview sentence + ordered steps */
+.event-lead {
+  margin: 0 0 0.5rem;
+  font-size: 0.6875rem;
+  line-height: 1.75;
+  color: #d6c3c0;
+}
+.event-steps {
+  margin: 0;
+  padding: 0.5rem 0 0 1.1rem;
+  border-top: 1px dashed #b99fac22;
+  font-size: 0.625rem;
+  line-height: 1.7;
+  color: #bfaeb4;
+}
+.event-steps li {
+  margin: 0.25rem 0;
+  padding-left: 0.15rem;
+}
+.event-steps li::marker {
+  font: 0.5rem var(--mono);
+  color: #c7a487;
+}
+/* StoryLines: affiliation story by story (r5.1) */
+.story-lines {
+  position: relative;
+  margin-top: 0.5rem;
+}
+.story-lines svg {
+  display: block;
+  cursor: pointer;
+}
+.story-lines-warm {
+  fill: #94c4b2;
+  opacity: 0.045;
+}
+.story-lines-cold {
+  fill: #d98a8a;
+  opacity: 0.045;
+}
+.story-lines-hover {
+  fill: #d8b18b;
+  opacity: 0.1;
+}
+.story-lines-axis {
+  font: 10px var(--sans);
+  fill: #a8949f;
+}
+.story-lines-tick {
+  font: 9px var(--mono);
+  fill: #8b7886;
+}
+/* 自定义表: the story picker on the right. */
+.picker-controls { display: grid; gap: 0.5rem; }
+.picker-controls .search-box { margin: 0; }
+.picker-people { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.picker-people button {
+  display: inline-flex; align-items: baseline; gap: 0.375rem;
+  padding: 0.3125rem 0.625rem; border: 1px solid var(--line); border-radius: 999px;
+  font-size: 0.75rem; color: #dccbc0;
+}
+.picker-people button:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+.picker-people button:disabled { opacity: 0.5; cursor: default; }
+.picker-people small { font: 0.625rem var(--mono); color: #8f7c89; }
+.picker-actions { display: inline-flex; gap: 0.75rem; }
+.picker-actions .text-button:disabled { opacity: 0.4; cursor: default; }
+.picker-row > button { align-items: center; }
+.picker-row:not(.on) .event-title { color: #a8979f; }
+.picker-box {
+  flex: none; display: grid; place-items: center; width: 1rem; height: 1rem;
+  border: 1px solid color-mix(in srgb, var(--archive-color) 70%, transparent); border-radius: 3px;
+  color: #141216;
+}
+.picker-row.on .picker-box { background: var(--archive-color); }
+.picker-list .list-empty { padding: 1.5rem; font-size: 0.75rem; color: #8f7c89; }
+.custom-table .sidebar-page { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+/* 更新日志 on the landing page. */
+.changelog { list-style: none; margin: 1.25rem 0 0; padding: 0; display: grid; gap: 0.625rem; max-width: 52rem; }
+.changelog > li {
+  display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 1rem;
+  padding: 0.75rem 1rem; border: 1px solid #b795a429; background: linear-gradient(145deg, #251d2999, #19151da8);
+}
+.changelog > li.current { border-color: color-mix(in srgb, var(--gold) 45%, transparent); }
+.changelog time { font: 0.75rem var(--mono); color: #b28f9e; padding-top: 0.125rem; }
+.changelog > li.current time { color: var(--gold); }
+.changelog b { font-size: 0.9375rem; color: #eadbd0; font-weight: 500; }
+.changelog ul { margin: 0.375rem 0 0; padding-left: 1.1rem; display: grid; gap: 0.25rem; }
+.changelog ul li { font-size: 0.8125rem; line-height: 1.65; color: #bfaeb5; }
+@media (max-width: 912px) {
+  .changelog > li { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; padding: 0.625rem 0.75rem; }
+}
+/* Thanks on the changelog and the project page. */
+.changelog-thanks { margin: 0.5rem 0 0; font-size: 0.75rem; color: #a8979f; }
+.thanks-names { display: inline-flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
+.thanks-names span { color: #dccbc0; }
+.thanks-row { display: grid; gap: 0.25rem; }
+.thanks-row + .thanks-row { margin-top: 0.5rem; }

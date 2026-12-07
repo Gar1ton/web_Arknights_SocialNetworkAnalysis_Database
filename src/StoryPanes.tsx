@@ -19,6 +19,16 @@ export function summaryParts(text: string) {
       return out.length ? out : [["", part.trim()] as [string, string]];
     });
 }
+/** summary-v4 (r5.1): one overview sentence, then "- " lines for what happens, in order. */
+export function summaryOutline(text: string) {
+  const lines = String(text)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const steps = lines.filter((l) => l.startsWith("- ")).map((l) => l.slice(2).trim());
+  const lead = lines.filter((l) => !l.startsWith("- ")).join(" ");
+  return { lead, steps };
+}
 const partNames: Record<string, [string, string]> = {
   What: ["发生", "What"],
   Who: ["人物", "Who"],
@@ -119,7 +129,23 @@ export function EventsPane({
                       </button>
                     ))}
                   </p>
-                  {summaryParts(e[4]).map((parts, k) => (
+                  {!/\[(What|Who|How)\]/.test(e[4]) ? (
+                    (() => {
+                      const { lead, steps } = summaryOutline(e[4]);
+                      return (
+                        <>
+                          {lead && <p className="event-lead">{lead}</p>}
+                          {steps.length > 0 && (
+                            <ol className="event-steps">
+                              {steps.map((x, j) => (
+                                <li key={j}>{x}</li>
+                              ))}
+                            </ol>
+                          )}
+                        </>
+                      );
+                    })()
+                  ) : summaryParts(e[4]).map((parts, k) => (
                     <dl key={k}>
                       {parts.map(([part, text], j) => (
                         <div key={j}>

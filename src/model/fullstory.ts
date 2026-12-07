@@ -5,11 +5,11 @@ import { bisect } from "./model";
 import { edgeId, nodeId, toHundred, type AtlasAt } from "./atlas";
 import type { StateRow } from "./types";
 /**
- * The full-story table of named characters (public/data/fullstory.json, built by scripts/build_fullstory.py
- * from TSRA's fullstory_network.py --site). Time is the story index t = 0..stories.length-1 in chronological
- * order. A relation at story t is its value as of t: the mean of its story values since its last turn, each
- * weighted by the events of its story; a turn is a story that breaks clearly from the ones before and restarts
- * the value. The values exist over all stories and within each category, for the 主线 / 活动 filter.
+ * The full-story table of named characters (public/data/fullstory.json, from one continuous run over every story).
+ * Time is the story index t = 0..stories.length-1 over the main story and the events in
+ * chronological order; operator records are not on this timeline. A relation at story t is its state as that story
+ * ends, carried over from every story before. The 主线 / 活动 filter shows the state at the latest story of that kind.
+ * The custom table (customIndex, public/data/custom.json) steps through the events of a chosen set of stories instead.
  */
 export interface FullStoryData {
   run: string;
@@ -19,7 +19,7 @@ export interface FullStoryData {
   lines: [number, number, number][];
   /** observer, subject. */
   pairs: [number, number][];
-  /** pair, story, story value b p type, as-of over all stories b p type turn, as-of within the category b p type turn. */
+  /** pair, story, state as the story ends: b p type, turn (0/1). */
   values: number[][];
   /** arc id, its two people with most evidence, first story, last story. */
   arcs: [number, [number, number?], number, number][];
@@ -34,10 +34,6 @@ export const PAIR = 0,
   T = 1,
   TYPE = 4;
 export type Scope = "all" | "main" | "event";
-const FIELDS: Record<"all" | "cat", [number, number, number, number]> = {
-  all: [5, 6, 7, 8],
-  cat: [9, 10, 11, 12],
-};
 const KIND: AtlasNode["kind"][] = ["named", "named", "doctor", "npc"];
 let request: Promise<FullStoryData> | null = null;
 export function loadFullStory() {
@@ -54,6 +50,29 @@ export function loadFullStory() {
   return request;
 }
 export const useFullStory = () => useLoaded(loadFullStory, "fullstory");
+/** The custom table's events and readings (public/data/custom.json), loaded only by that page. */
+export interface CustomData {
+  run: string;
+  /** Every event of the full table's stories in order: story (full-table index), event in the story file, topic. */
+  events: [number, number, string][];
+  /** pair (full-table pair index), event, the pair's affiliation and dominance in that event; by pair, then event. */
+  readings: [number, number, number, number][];
+}
+let customRequest: Promise<CustomData> | null = null;
+export function loadCustom() {
+  customRequest ??= fetch("./data/custom.json").then(
+    (r) => {
+      if (!r.ok) throw Error(r.status + " custom.json");
+      return r.json();
+    },
+    (error) => {
+      customRequest = null;
+      throw error;
+    },
+  );
+  return customRequest;
+}
+export const useCustom = () => useLoaded(loadCustom, "custom");
 export interface FullIndex {
   data: FullStoryData;
   n: number;
@@ -65,10 +84,13 @@ export interface FullIndex {
   edges: Map<string, [number, number, number, number]>;
   arcOf: Map<number, [number, number][]>;
   bigFive: Map<number, [number, (number | null)[]][]>;
-  /** person -> lines per story prefix sums by scope. */
-  lines: Map<number, Record<Scope, number[]>>;
+  /** person -> by scope, the steps where they speak and their running total of lines there (sparse: a table of
+   * thousands of event steps would otherwise hold a full row per person). */
+  lines: Map<number, Record<Scope, [number[], number[]]>>;
   arcs: Map<number, [number, [number, number?], number, number]>;
   maxArc: number;
+  /** The custom table steps through events: per step, its story (full-table index), event in the story file, topic. */
+  steps?: [number, number, string][];
 }
 export function indexFull(core: Core, data: FullStoryData): FullIndex {
   const n = data.stories.length;
@@ -85,15 +107,20 @@ export function indexFull(core: Core, data: FullStoryData): FullIndex {
     else e[3] = i;
     edges.set(id, e);
   });
-  const lines = new Map<number, Record<Scope, number[]>>();
-  for (const [p, t, k] of data.lines) {
-    const l = lines.get(p) ?? { all: new Array(n).fill(0), main: new Array(n).fill(0), event: new Array(n).fill(0) };
-    l.all[t] += k;
-    l[category[t] === "主线" ? "main" : "event"][t] += k;
-    lines.set(p, l);
+  const lines = new Map<number, Record<Scope, [number[], number[]]>>();
+  for (const [p, t, k] of [...data.lines].sort((a, b) => a[1] - b[1])) {
+    let l = lines.get(p);
+    if (!l) lines.set(p, (l = { all: [[], []], main: [[], []], event: [[], []] }));
+    for (const s of ["all", category[t] === "主线" ? "main" : "event"] as Scope[]) {
+      const [ts, sum] = l[s];
+      const before = sum.length ? sum[sum.length - 1] : 0;
+      if (ts.length && ts[ts.length - 1] === t) sum[sum.length - 1] += k;
+      else {
+        ts.push(t);
+        sum.push(before + k);
+      }
+    }
   }
-  for (const l of lines.values())
-    for (const s of ["all", "main", "event"] as Scope[]) for (let t = 1; t < n; t++) l[s][t] += l[s][t - 1];
   return {
     data,
     n,
@@ -117,9 +144,67 @@ export function rowAt(ix: FullIndex, pair: number, t: number, scope: Scope) {
   return null;
 }
 const intensity = (b: number, p: number) => Math.min(1, Math.hypot(b, p) / Math.SQRT2);
-export function asOf(row: number[], scope: Scope) {
-  const [b, p, type, turn] = FIELDS[scope === "all" ? "all" : "cat"].map((i) => row[i]);
-  return { b, p, type, turn: !!turn };
+export function asOf(row: number[], _scope?: Scope) {
+  return { b: row[2], p: row[3], type: row[4], turn: !!row[5] };
+}
+/** The relation-type octant of a point, the nearest of eight 45° sectors of the circumplex. */
+export const octantOf = (b: number, p: number) =>
+  Math.abs(b) < 1e-9 && Math.abs(p) < 1e-9 ? 0 : Math.round((((Math.atan2(p, b) * 180) / Math.PI + 360) % 360) / 45) % 8;
+/**
+ * The custom table: the events of the chosen stories (indices into the full table, any order), in story order, one
+ * step per event. Each pair starts fresh; as of an event its value is the mean of all its readings so far in the
+ * chosen stories. No parameter: nothing is tuned to the data.
+ */
+export function customIndex(core: Core, base: FullIndex, data: CustomData, chosen: number[]): FullIndex {
+  const picked = new Set(chosen.filter((t) => t >= 0 && t < base.n));
+  const step = new Map<number, number>();
+  const steps: [number, number, string][] = [];
+  const firstStep = new Map<number, number>();
+  data.events.forEach((ev, e) => {
+    if (!picked.has(ev[0])) return;
+    if (!firstStep.has(ev[0])) firstStep.set(ev[0], steps.length);
+    step.set(e, steps.length);
+    steps.push(ev);
+  });
+  const pairs: [number, number][] = [],
+    pid = new Map<number, number>();
+  const values: number[][] = [];
+  const state = new Map<number, [number, number, number]>();
+  // Readings come sorted by pair, then event: a pair's running mean needs only its own earlier readings.
+  for (const [pair, e, b, p] of data.readings) {
+    const i = step.get(e);
+    if (i === undefined) continue;
+    let k = pid.get(pair);
+    if (k === undefined) {
+      k = pairs.length;
+      pid.set(pair, k);
+      pairs.push(base.data.pairs[pair]);
+    }
+    const [n0, b0, p0] = state.get(k) ?? [0, 0, 0];
+    const n = n0 + 1,
+      nb = b0 + (b - b0) / n,
+      np = p0 + (p - p0) / n;
+    state.set(k, [n, nb, np]);
+    const turn = n0 > 0 && Math.sign(Math.round(nb * 100)) * Math.sign(Math.round(b0 * 100)) < 0 ? 1 : 0;
+    values.push([k, i, Math.round(nb * 100) / 100, Math.round(np * 100) / 100, octantOf(nb, np), turn]);
+  }
+  // Lines are counted per story: they arrive with the story's first event.
+  const lines = base.data.lines.flatMap(([p, t, k]) => {
+    const i = firstStep.get(t);
+    return i === undefined ? [] : [[p, i, k] as [number, number, number]];
+  });
+  const ix = indexFull(core, {
+    run: base.data.run,
+    stories: steps.map(([t]) => base.data.stories[t]),
+    lines,
+    pairs,
+    values,
+    arcs: [],
+    arcOf: [],
+    bigFive: [],
+    layouts: base.data.layouts,
+  });
+  return { ...ix, steps };
 }
 function direction(row: number[] | null, scope: Scope): Direction | null {
   if (!row) return null;
@@ -136,6 +221,13 @@ export function historyRows(ix: FullIndex, pair: number, scope: Scope): StateRow
       const v = asOf(r, scope);
       return [r[T] + 1, o, s, v.type, v.b, v.p, intensity(v.b, v.p)] as StateRow;
     });
+}
+/** A person's lines up to and including step t under the scope. */
+export function linesAt(ix: FullIndex, p: number, scope: Scope, t: number) {
+  const l = ix.lines.get(p)?.[scope];
+  if (!l) return 0;
+  const i = bisect(l[0], t, (x) => x);
+  return i ? l[1][i - 1] : 0;
 }
 export function arcAt(ix: FullIndex, p: number, t: number) {
   const ch = ix.arcOf.get(p);
@@ -271,7 +363,7 @@ export function fullAt(core: Core, ix: FullIndex, t: number, scope: Scope, withB
       name,
       en: kind === 2 ? en || "Doctor" : en,
       kind: KIND[kind],
-      messages: ix.lines.get(p)?.[scopeLines][t] ?? 0,
+      messages: linesAt(ix, p, scopeLines, t),
       community: Math.max(0, arc),
       degree: adj[i].length,
       outDegree: outDeg.get(p) ?? 0,
@@ -328,7 +420,7 @@ export function turnsOf(ix: FullIndex, pair: number, scope: Scope) {
  * fullAt by story and scope, computed once. Betweenness (the slow part on a large network) is computed only when
  * asked for and cached separately.
  */
-export function fullCache(core: Core, ix: FullIndex) {
+export function fullCache(core: Core, ix: FullIndex, limit = Infinity) {
   const plain = new Map<string, FullAt>(),
     between = new Map<string, FullAt>();
   return (t: number, scope: Scope, withBetweenness: boolean) => {
@@ -338,6 +430,8 @@ export function fullCache(core: Core, ix: FullIndex) {
     if (!v) {
       v = fullAt(core, ix, t, scope, withBetweenness);
       store.set(key, v);
+      // Thousands of event steps would not fit in memory: the oldest computed step goes first.
+      if (store.size > limit) store.delete(store.keys().next().value!);
     }
     return v;
   };

@@ -26,9 +26,10 @@ test("stories follow the chronology, with 集成战略 offline", () => {
   assert.equal(archives.length, manifest.info.totals.stories);
   const order = archives.map((a) => a.order);
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
-  const sea = archives.findIndex((a) => a.title === "昨日海");
+  // 时间啊，向前！ happens about half a month after chapter 17 (相变临界), so it follows it directly.
+  const ch17 = archives.findIndex((a) => a.title === "相变临界");
   const forward = archives.findIndex((a) => a.title === "时间啊，向前！");
-  assert.ok(sea >= 0 && forward === sea + 1);
+  assert.ok(ch17 >= 0 && forward === ch17 + 1);
 });
 test("the latest update comes first, new before continued", () => {
   const sorted = pinnedFirst(archives);

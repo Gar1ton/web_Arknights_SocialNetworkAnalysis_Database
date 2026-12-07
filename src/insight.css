@@ -360,3 +360,212 @@
     margin-bottom: auto;
   }
 }
+/* plain-word pair table (r5.1) */
+.pair-table {
+  margin: 1.25rem 0 0.75rem;
+}
+.pair-table table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.5rem;
+  font-size: 0.6875rem;
+  line-height: 1.75;
+}
+.pair-table th {
+  width: 5.2rem;
+  padding: 0.4rem 0.6rem 0.4rem 0;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pair-table td {
+  padding: 0.4rem 0;
+  color: var(--text);
+}
+.pair-table tr + tr th,
+.pair-table tr + tr td {
+  border-top: 1px solid var(--line);
+}
+.kind-chip small {
+  color: var(--faint);
+}
+.kind-chip.side {
+  opacity: 0.75;
+}
+.kind-legend {
+  margin-top: 0.6rem;
+  font-size: 0.625rem;
+  color: var(--muted);
+}
+.kind-legend summary {
+  cursor: pointer;
+  color: var(--gold);
+}
+.kind-legend ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+.kind-legend li {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.2rem 0;
+  opacity: 0.6;
+}
+.kind-legend li.on {
+  opacity: 1;
+}
+.kind-legend li b {
+  font-weight: 500;
+  min-width: 3.6rem;
+}
+.kind-legend p {
+  line-height: 1.7;
+  color: var(--faint);
+}
+.history-turn {
+  fill: var(--rose);
+}
+/* MBTI (r5.1) */
+.mbti-card {
+  margin-top: 0.75rem;
+}
+.mbti-type {
+  font-family: var(--mono);
+  font-size: 1.25rem;
+  letter-spacing: 0.15em;
+  color: var(--gold);
+}
+.mbti-type .undecided {
+  color: var(--faint);
+}
+.mbti-axis {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr 4.5rem;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.5rem;
+  color: var(--muted);
+  margin: 0.35rem 0;
+}
+.mbti-axis span:last-child {
+  text-align: right;
+}
+.mbti-axis .on {
+  color: var(--text);
+}
+.mbti-track {
+  position: relative;
+  height: 0.3rem;
+  background: var(--line);
+  border-radius: 1rem;
+}
+.mbti-track i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 1rem;
+  background: var(--gold);
+}
+.mbti-track b {
+  position: absolute;
+  left: 50%;
+  top: -0.15rem;
+  bottom: -0.15rem;
+  width: 1px;
+  background: var(--faint);
+}
+.mbti-empty {
+  padding: 0.9rem;
+  border: 1px dashed var(--line);
+  color: var(--faint);
+  font-size: 0.5625rem;
+  line-height: 1.8;
+}
+.sample-badge {
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--rose);
+  color: var(--rose);
+  font-size: 0.4375rem;
+  letter-spacing: 0.05em;
+  vertical-align: middle;
+}
+.person-card-mbti {
+  font-family: var(--mono);
+  font-size: 0.5rem;
+  letter-spacing: 0.12em;
+  color: var(--gold);
+}
+.kind-list {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.bp-chip {
+  border-style: dashed;
+}
+.bp-chip i {
+  display: inline-block;
+  width: 0.35rem;
+  height: 0.35rem;
+  border-radius: 50%;
+  margin-right: 0.3rem;
+  vertical-align: middle;
+}
+.bp-chip.lead {
+  color: var(--gold);
+}
+.bp-chip small {
+  color: var(--faint);
+}
+.kind-row {
+  display: grid;
+  grid-template-columns: 5rem 1fr;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.6875rem;
+}
+.kind-row a {
+  color: var(--text);
+  text-decoration: none;
+}
+.kind-name {
+  font-weight: 500;
+}
+.kind-name:hover {
+  color: var(--gold) !important;
+  text-decoration: underline !important;
+}
+.kind-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.kind-pair:hover small {
+  color: var(--text);
+}
+.kind-pair .tags {
+  margin: 0;
+}
+.kind-pair small {
+  color: var(--muted);
+}
+.mbti-legend li { opacity: 1; }
+.mbti-legend li b { min-width: 5.5rem; }
+/* The nearest full type beside the letters, on the character page only. */
+.mbti-full {
+  margin-left: 0.75rem;
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid;
+  border-radius: 3px;
+  font-size: 0.6875rem;
+  letter-spacing: 0.08em;
+  vertical-align: middle;
+  position: relative;
+  top: -0.125rem;
+}

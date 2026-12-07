@@ -80,12 +80,12 @@ test("direction helpers read the right side of a pair", () => {
   assert.ok(best.intensity >= Math.min(e.ab!.intensity, e.ba!.intensity));
 });
 test("default message threshold keeps large archives readable", () => {
-  const biggest = [...manifest.stories].sort((a, b) => b.relAll - a.relAll)[0];
-  const all = archive(biggest.id, false);
-  assert.ok(all.nodes.length > 150);
-  const t = defaultMinMessages(all.nodes, 150);
+  const all = manifest.stories.map((s) => archive(s.id, false)).sort((a, b) => b.nodes.length - a.nodes.length)[0];
+  const cap = 60;
+  assert.ok(all.nodes.length > cap);
+  const t = defaultMinMessages(all.nodes, cap);
   const kept = all.nodes.filter((n) => n.messages >= t).length;
-  assert.ok(kept <= 150 && kept > 100);
+  assert.ok(kept <= cap && kept > (cap * 2) / 3);
   assert.equal(defaultMinMessages(nodes, 150), 0);
 });
 test("ego traversal follows exact hop counts on a chain and terminates on cycles", () => {

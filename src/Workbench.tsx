@@ -765,6 +765,9 @@ function Loaded({
             ) : detailNode ? (
               <div className="detail-scroll" key={detailNode.id}>
                 <NodeDetail
+                  mbti={core.people.mbti?.[String(personOf(detailNode.id))]}
+                  mbtiSample={core.people.sample}
+                  mbtiReady={core.manifest.info.mbti}
                   node={byId.get(detailNode.id) ?? { ...detailNode, degree: 0, betweenness: 0 }}
                   graphEdges={dataset.edges}
                   byId={byId}

@@ -51,6 +51,11 @@ type Props = {
   lite?: boolean;
   /** Positions laid out ahead of time (the full-story table): the network view uses them as they are. */
   fixed?: Map<string, Point>;
+  /**
+   * Keep the people drawn in view (the custom table): a new layout opens fitted to them, and a timeline step that
+   * leaves most of them off screen brings them back.
+   */
+  follow?: boolean;
 };
 /** Screen pixels per scene unit on a phone: 15-unit labels stay near 11 px. */
 const MIN_UNIT = 0.72;
@@ -72,6 +77,7 @@ export default function Graph({
   flowTarget,
   lite = false,
   fixed,
+  follow = false,
 }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   // Names and labels follow the language.
@@ -151,8 +157,13 @@ export default function Graph({
       resetKey,
     ],
   );
+  // Locking keeps people where they are while the data changes, never across a change of view or layout: a ring
+  // drawn on the network's old places is a tangle.
+  const shape = settings.mode + "|" + settings.layout + "|" + (fixed && settings.mode === "network" ? "fixed" : "");
+  const lastShape = useRef(shape);
   const positions = useMemo(() => {
-    if (!settings.locked || !previous.current.size) previous.current = computed;
+    if (!settings.locked || !previous.current.size || lastShape.current !== shape) previous.current = computed;
+    lastShape.current = shape;
     const next = new Map(computed);
     for (const n of layoutNodes) {
       const p = previous.current.get(n.id);
@@ -162,18 +173,65 @@ export default function Graph({
       for (const [id, p] of next)
         next.set(id, { x: 500 + (p.x - 500) * view.sx, y: 380 + (p.y - 380) * view.sy });
     return next;
-  }, [computed, settings.locked, view.sx, view.sy]);
+  }, [computed, settings.locked, view.sx, view.sy, shape]);
   // Curves bend by their place in the full network, so a relation keeps its
   // shape when others appear before it.
   const bend = useMemo(
     () => new Map(layoutEdges.map((e, i) => [e.id, i])),
     [layoutEdges],
   );
+  /**
+   * The view that shows these people: their box when it fits at a readable zoom, otherwise their best-connected
+   * middle at the smallest readable zoom.
+   */
+  const viewFor = (list: { id: string }[]) => {
+    const pts = list.flatMap((n) => {
+      const p = positions.get(n.id);
+      return p ? [{ p, w: 1 + (degrees.get(n.id) || 0) }] : [];
+    });
+    if (!pts.length) return null;
+    const xs = pts.map((q) => q.p.x),
+      ys = pts.map((q) => q.p.y);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const fit = Math.min((view.w - 140) / Math.max(1, x1 - x0), (view.h - 260) / Math.max(1, y1 - y0));
+    // Names stay readable: below 60% the view keeps the best-connected middle and the rest is panned to.
+    const z = clamp(Math.max(READABLE, Math.min(1, fit)));
+    let c = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    if (fit < READABLE) {
+      const total = pts.reduce((s, q) => s + q.w, 0);
+      c = {
+        x: pts.reduce((s, q) => s + q.p.x * q.w, 0) / total,
+        y: pts.reduce((s, q) => s + q.p.y * q.w, 0) / total,
+      };
+    }
+    return { zoom: z, pan: { x: -(c.x - 500) * z, y: -(c.y - 380) * z + 20 } };
+  };
+  const READABLE = 0.6;
   useEffect(() => {
     setOverrides({});
-    setPan({ x: 0, y: 0 });
-    setZoom(compact ? fitZoom() : 1);
+    const fitted = follow ? viewFor(nodes) : null;
+    setPan(fitted?.pan ?? { x: 0, y: 0 });
+    setZoom(fitted?.zoom ?? (compact ? fitZoom() : 1));
   }, [computed, resetKey]);
+  // A step that leaves most of the people drawn off screen (an early event, a filter) brings them back into view.
+  useEffect(() => {
+    if (!follow || !nodes.length) return;
+    let inside = 0;
+    for (const n of nodes) {
+      const p = positions.get(n.id);
+      if (!p) continue;
+      const x = (p.x - 500) * zoom + 500 + pan.x,
+        y = (p.y - 380) * zoom + 380 + pan.y;
+      if (Math.abs(x - 500) < view.w / 2 - 40 && Math.abs(y - 380) < view.h / 2 - 90) inside++;
+    }
+    const fitted = viewFor(nodes);
+    // Most people in view: stay put, unless so few are drawn (an early event) that the view could come much closer.
+    if (inside >= Math.min(3, nodes.length) && inside >= nodes.length * 0.4 && !(fitted && fitted.zoom > zoom * 1.6)) return;
+    if (fitted) {
+      setZoom(fitted.zoom);
+      setPan(fitted.pan);
+    }
+  }, [nodes]);
   useEffect(() => {
     if (settings.animate) svg.current?.unpauseAnimations();
     else svg.current?.pauseAnimations();
@@ -221,15 +279,15 @@ export default function Graph({
         ...(draggedId && !leaders.some((n) => n.id === draggedId)
           ? [{ id: draggedId, mass: 0.7 }]
           : []),
-      ].map((n) => {
-        const p =
-          overrides[n.id] || displayPositions.get(n.id) || positions.get(n.id)!;
-        return {
+      ].flatMap((n) => {
+        const p = overrides[n.id] || displayPositions.get(n.id) || positions.get(n.id);
+        if (!p) return [];
+        return [{
           x: (p.x - 500) * zoom + 500 + pan.x,
           y: (p.y - 380) * zoom + 380 + pan.y,
           mass: n.mass,
           id: n.id,
-        };
+        }];
       }),
     [leaders, draggedId, overrides, displayPositions, positions, pan, zoom],
   );

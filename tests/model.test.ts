@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   eventAt, keeper, personaAt, stateAt, storyAtQueue, toQueue,
 } from "../src/model/model.ts";
-import { BEN, INT, POW, TYPE } from "../src/model/types.ts";
+import { BEN, INT, POW, TYPE, type Persona } from "../src/model/types.ts";
 import { indexed, manifest, people, story, storyFiles } from "./fixture.ts";
 
 test("every story file matches the manifest and holds positions inside the story", () => {
@@ -38,18 +38,22 @@ test("the state at a position is the last row at or before it", () => {
 });
 
 test("a story continued later maps its two stretches onto the queue", () => {
-  const continued = manifest.stories.find((s) => s.segs.length > 1)!;
-  assert.equal(continued.new, "updated");
+  // The current data has no split story; a story appended to later would carry two stretches like this one.
+  const first = manifest.stories[0];
+  const end = Math.max(...manifest.stories.flatMap((s) => s.segs.map(([, b]) => b)));
+  const continued = { ...first, id: "continued", segs: [[first.segs[0][0], first.segs[0][1]], [end + 1, end + 40]] as [number, number][] };
+  const stories = [...manifest.stories.filter((s) => s.id !== first.id), continued];
   const [[a, b], [c]] = continued.segs;
   assert.equal(toQueue(continued.segs, 1), a);
   assert.equal(toQueue(continued.segs, b - a + 1), b);
   assert.equal(toQueue(continued.segs, b - a + 2), c);
-  assert.equal(storyAtQueue(manifest.stories, c)?.id, continued.id);
+  assert.equal(storyAtQueue(stories, c)?.id, continued.id);
 });
 
 test("a person's Big Five is read up to a queue position", () => {
-  const [p, persona] = Object.entries(people.persona).find(([, x]) => x.h.length > 2)!;
-  assert.ok(Number(p) >= 0);
+  // This release publishes no Big Five; the reader is checked on a made-up history.
+  const persona = { d: "", h: [[120, [0.2, 0.1, -0.3, 0.4, 0]], [900, [0.3, null, -0.2, 0.5, 0.1]], [4000, [0.1, 0, 0, 0, 0]]] } as Persona;
+  assert.equal(personaAt(undefined, 500), null);
   assert.equal(personaAt(persona, persona.h[0][0] - 1), null);
   assert.deepEqual(personaAt(persona, persona.h[1][0]), persona.h[1][1]);
 });

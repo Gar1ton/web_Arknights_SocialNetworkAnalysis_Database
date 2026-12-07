@@ -3,6 +3,7 @@ import { ArrowUpRight, ArrowDown, ArrowRight, Pause, Play } from "lucide-react";
 import Brand from "./Brand";
 import Graph from "./Graph";
 import { archiveCode, archiveTitle, mediaUrl, newLabel } from "./archives";
+import { changelog, type Thanks } from "./changelog";
 import { lang, locale, t } from "./i18n";
 import LangSwitch from "./LangSwitch";
 import { type Settings, showcaseFlow } from "./settings";
@@ -479,6 +480,45 @@ export default function Landing({
             <ArrowDown size={12} />
           </div>
         </section>
+        <section id="changelog" className="scene-introduction scene-latest scene-changelog" aria-labelledby="changelog-heading">
+          <div className="reveal scene-head-row">
+            <div>
+              <span className="eyebrow">{t("更新日志", "Changelog")}</span>
+              <h2 id="changelog-heading">
+                {t("版本", "Release")}
+                <br />
+                <em>{t("沿革", "history")}</em>
+              </h2>
+            </div>
+            <p className="intro-lead">
+              {t(
+                "本站数据与功能的历次更新，按时间倒序排列。数据仍在迭代，各版本的读数可能有所调整。",
+                "Each update to the site's data and features, newest first. The data is still being refined; readings may change between releases.",
+              )}
+            </p>
+          </div>
+          <ol className="changelog reveal">
+            {changelog.map((c, i) => (
+              <li key={c.date} className={i === 0 ? "current" : ""}>
+                <time dateTime={c.date}>{c.date}</time>
+                <div>
+                  <b>{t(...c.title)}</b>
+                  <ul>
+                    {c.items.map((x, j) => (
+                      <li key={j}>{t(...x)}</li>
+                    ))}
+                  </ul>
+                  {!!(c.reports?.length || c.bilibili?.length) && (
+                    <p className="changelog-thanks">
+                      {t("致谢：", "Thanks to ")}
+                      <ThanksNames people={[...(c.reports ?? []), ...(c.bilibili ?? [])]} />
+                    </p>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
         {core && catalog && latest.length > 0 && (
           <section
             id="latest"
@@ -487,16 +527,16 @@ export default function Landing({
           >
             <div className="reveal scene-head-row">
               <div>
-                <span className="eyebrow">{t("最新加入", "Just added")}</span>
+                <span className="eyebrow">{t("最新收录", "Latest additions")}</span>
                 <h2 id="latest-heading">
-                  {t("这次更新", "This update")}
+                  {t("本期更新", "This release")}
                   <br />
-                  <em>{t("新增的剧情", "brings")}</em>
+                  <em>{t("新增剧情", "new stories")}</em>
                 </h2>
               </div>
               <p className="intro-lead">
                 {t(
-                  `${core.manifest.info.updated} 更新：新增 ${latest.filter((s) => s.new === "new").length} 段剧情，续写 ${latest.filter((s) => s.new === "updated").length} 段。它们在剧情目录里也排在最前，标着「新」或「续」。`,
+                  `${core.manifest.info.updated} 更新，新增剧情 ${latest.filter((s) => s.new === "new").length} 段、续写 ${latest.filter((s) => s.new === "updated").length} 段；以上剧情在剧情目录中置顶，并分别标注「新」与「续」。`,
                   `Updated ${core.manifest.info.updated}: ${latest.filter((s) => s.new === "new").length} new stories and ${latest.filter((s) => s.new === "updated").length} continued. They also lead the story index, marked New or Continued.`,
                 )}
               </p>
@@ -665,6 +705,30 @@ export default function Landing({
               </dd>
             </div>
             <div>
+              <dt>{t("致谢", "Thanks")}</dt>
+              <dd>
+                {changelog
+                  .filter((c) => c.reports?.length || c.bilibili?.length)
+                  .map((c) => (
+                    <span key={c.date} className="thanks-row">
+                      <b>{c.date} · {t(...c.title)}</b>
+                      {!!c.reports?.length && (
+                        <span>
+                          {t("站内纠错并同意署名：", "Error reports, named with consent: ")}
+                          <ThanksNames people={c.reports} />
+                        </span>
+                      )}
+                      {!!c.bilibili?.length && (
+                        <span>
+                          {t("B 站视频评论区建议（已采纳）：", "Suggestions under the Bilibili videos, taken up: ")}
+                          <ThanksNames people={c.bilibili} />
+                        </span>
+                      )}
+                    </span>
+                  ))}
+              </dd>
+            </div>
+            <div>
               <dt>{t("许可协议", "Licence")}</dt>
               <dd>
                 <span>
@@ -716,5 +780,16 @@ export default function Landing({
         </section>
       </div>
     </main>
+  );
+}
+
+/** Names thanked for an update, as plain IDs. */
+function ThanksNames({ people }: { people: Thanks[] }) {
+  return (
+    <span className="thanks-names">
+      {people.map((x) => (
+        <span key={x.name}>{x.name}</span>
+      ))}
+    </span>
   );
 }

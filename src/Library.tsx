@@ -23,7 +23,7 @@ import { useLang } from "./useLang";
 import type { Core } from "./model/load";
 import type { MediaMap } from "./model/types";
 import { personByName, pinnedFirst, type Catalog, type Story } from "./model/catalog";
-import { fullStoryHash, storyHash } from "./routes";
+import { customHash, fullStoryHash, storyHash } from "./routes";
 const PAGE = 24;
 type ArchiveMedia = MediaMap["archives"][string];
 /** Stories and characters: the two indexes share one shell. */
@@ -263,8 +263,8 @@ function FullStoryCard({ core, catalog, byName }: { core: Core; catalog: Catalog
         </div>
         <p className="archive-description">
           {t(
-            `${stories.length} 段剧情 · 关系取到当时为止的值 · 剧情块随故事重算`,
-            `${plural("story", stories.length, "stories")} · relations as of each story · arcs recomputed per story`,
+            `${stories.length} 段剧情 · 关系随剧情逐段累积 · 干员密录不计入时间轴`,
+            `${plural("story", stories.length, "stories")} · relations carried over story by story · operator records not on the timeline`,
           )}
         </p>
         <div className="archive-card-bottom">
@@ -272,6 +272,54 @@ function FullStoryCard({ core, catalog, byName }: { core: Core; catalog: Catalog
             {t("主线", "Main")} {stories.filter((s) => s.category === "主线").length} <i /> {t("活动", "Events")}{" "}
             {stories.filter((s) => s.category === "活动").length}
           </span>
+          <span className="card-open">
+            <ArrowUpRight size={19} />
+          </span>
+        </div>
+      </div>
+    </a>
+  );
+}
+/** 自定义表: the full-story table over stories the reader picks, next to the full table. */
+function CustomCard({ core, catalog, byName }: { core: Core; catalog: Catalog; byName: Map<string, number> }) {
+  const stories = catalog.stories.filter((s) => s.category === "主线" || s.category === "活动");
+  const cast = ["陈", "W", "银灰"].map((n) => {
+    const p = byName.get(n);
+    return p === undefined ? null : (core.media.avatars[String(p)] ?? null);
+  });
+  const cover = { ...stories[stories.length - 1], id: "custom", color: "#a8b7d2", index: -1, new: undefined } as Story;
+  return (
+    <a
+      href={customHash()}
+      className="archive-card fullstory-card"
+      style={{ "--archive-color": cover.color, "--card-order": 1 } as React.CSSProperties}
+      aria-label={t("打开自定义表", "Open the custom table")}
+    >
+      <Cover archive={cover} index={5} cast={cast} />
+      <div className="archive-card-content">
+        <div className="archive-card-top">
+          <span>{t("总览 · 自选剧情", "Overview · stories of your choice")}</span>
+          <span className="archive-category">{t("自定义", "Custom")}</span>
+        </div>
+        <div className="archive-card-title">
+          <h2>{t("自定义表", "Custom table")}</h2>
+          <p>
+            <span>
+              {t(
+                "自选若干主线与活动，组成一张关系网，观察关系在这些剧情中的演变。",
+                "Pick main-story chapters and events, and follow how relations change across just those.",
+              )}
+            </span>
+          </p>
+        </div>
+        <p className="archive-description">
+          {t(
+            "可按标题或角色挑选 · 关系只计入所选剧情 · 选择保存在本机",
+            "Pick by title or by character · relations count the chosen stories only · kept in this browser",
+          )}
+        </p>
+        <div className="archive-card-bottom">
+          <span>{t(`可选 ${stories.length} 段剧情`, `${stories.length} stories to choose from`)}</span>
           <span className="card-open">
             <ArrowUpRight size={19} />
           </span>
@@ -432,7 +480,10 @@ export default function Library({
         </div>
         <div className="archive-grid">
           {!query && ["全部", "主线", "活动"].includes(category) && (
-            <FullStoryCard core={core} catalog={catalog} byName={byName} />
+            <>
+              <FullStoryCard core={core} catalog={catalog} byName={byName} />
+              <CustomCard core={core} catalog={catalog} byName={byName} />
+            </>
           )}
           {matches.slice(0, shown).map((archive, index) => (
             <Fragment key={archive.id}>

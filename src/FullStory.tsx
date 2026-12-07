@@ -21,6 +21,7 @@ import {
   StepForward,
   ChevronDown,
   ChevronUp,
+  ListChecks,
 } from "lucide-react";
 import { altName, communityLabel, neighborhood, nodeName, octantKeys, octantName, octants } from "./data";
 import { locale, plural, t } from "./i18n";
@@ -30,6 +31,7 @@ import { nodeColor, scaleColors } from "./colors";
 import { defaults, type Settings } from "./settings";
 import { archiveCode, archiveTitle } from "./archives";
 import Graph from "./Graph";
+import { packedLayout } from "./layout";
 import Controls from "./Controls";
 import { NodeDetail, EdgeDetail, type Timeline } from "./Details";
 import { TimelineCurve } from "./charts";
@@ -38,6 +40,8 @@ import { SheetGrip, useCompact, useDockFold, type Sheet } from "./compact";
 import type { Core } from "./model/load";
 import { edgeId, nodeId, personOf } from "./model/atlas";
 import {
+  customIndex,
+  useCustom,
   fullCache,
   growth,
   historyRows,
@@ -48,26 +52,42 @@ import {
   type FullIndex,
   type Scope,
 } from "./model/fullstory";
-import { personHash, storyHash, fullStoryHash } from "./routes";
-type Tab = "stories" | "nodes" | "settings";
+import { personHash, storyHash, fullStoryHash, customHash } from "./routes";
+import StoryPicker, { type Picker } from "./StoryPicker";
+import CustomEvents from "./CustomEvents";
+type Tab = "stories" | "pick" | "events" | "nodes" | "settings";
 const num = (n: number) => n.toLocaleString(locale());
 const SHOWN = 200;
+/** A ring of more people than this is a tangle: the chord view keeps those with most lines. */
+const CHORD = 120;
+/** The custom table lays out up to this many people live; more keep the full table's prepared places. */
+const LIVE = 700;
+/** Ticks this close together are applied to the custom table as one change (ms). */
+const SETTLE = 350;
+const SAVE = "terra:custom:v1";
 /**
  * 全剧情总表: the network of named characters over the main story and the events, as of any story. The
  * timeline steps through the stories in chronological order; a relation shows its value as of that story.
  */
-export default function FullStory(props: {
+type Props = {
   core: Core;
   focus?: number;
   pair?: [number, number];
   settings: Settings;
   setSettings: (f: (s: Settings) => Settings) => void;
   onToast: (text: string) => void;
-}) {
+  /** 自定义表: the reader picks the stories on the right; the network and its timeline follow the choice. */
+  custom?: boolean;
+};
+export default function FullStory(props: Props) {
   const loaded = useFullStory();
   const ix = useMemo(() => (loaded.data ? indexFull(props.core, loaded.data) : null), [loaded.data, props.core]);
   return ix ? (
-    <Loaded {...props} ix={ix} />
+    props.custom ? (
+      <Custom {...props} base={ix} />
+    ) : (
+      <Loaded {...props} ix={ix} />
+    )
   ) : (
     <main id="main-content" tabIndex={-1} className="explorer route-surface">
       <section className="canvas-section">
@@ -87,6 +107,83 @@ export default function FullStory(props: {
     </main>
   );
 }
+/** The custom table: the chosen stories, kept in this browser by story id, and the table they make. */
+function Custom(props: Props & { base: FullIndex }) {
+  const { core, base } = props;
+  const [chosen, setChosen] = useState<number[]>(() => {
+    try {
+      const at = new Map(base.data.stories.map((s, t0) => [core.manifest.stories[s].id, t0]));
+      const ids = JSON.parse(localStorage.getItem(SAVE) ?? "[]") as string[];
+      return ids.flatMap((id) => (at.has(id) ? [at.get(id)!] : []));
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAVE, JSON.stringify(chosen.map((t0) => core.manifest.stories[base.data.stories[t0]].id)));
+    } catch {
+      // A private window keeps the choice for this visit only.
+    }
+  }, [chosen, base, core]);
+  // Ticking stories quickly never queues a rebuild per tick: the table follows once the ticking pauses.
+  const [wanted, setWanted] = useState(chosen);
+  useEffect(() => {
+    const timer = setTimeout(() => setWanted(chosen), SETTLE);
+    return () => clearTimeout(timer);
+  }, [chosen]);
+  const extra = useCustom();
+  const ix = useMemo(
+    () => (wanted.length && extra.data ? customIndex(core, base, extra.data, wanted) : null),
+    [core, base, wanted, extra.data],
+  );
+  const picker: Picker = { core, base, chosen, setChosen, busy: wanted !== chosen || (!!wanted.length && !extra.data) };
+  if (ix) return <Loaded {...props} ix={ix} picker={picker} />;
+  return (
+    <main id="main-content" tabIndex={-1} className="explorer route-surface fullstory custom-table">
+      <section className="canvas-section" aria-label={t("自定义表", "Custom table")}>
+        <div className="canvas-heading">
+          <div className="workbench-breadcrumb">
+            <a href="#archives">
+              <ArrowLeft size={13} /> {t("剧情目录", "Stories")}
+            </a>
+            <span>/</span>
+            <span>{t("自定义表", "Custom table")}</span>
+          </div>
+          <h1>{t("自定义表", "Custom table")}</h1>
+        </div>
+        <div className="empty-graph quiet-empty">
+          <ListChecks size={32} />
+          <h2>
+            {extra.error
+              ? t("数据载入失败", "Could not load the data")
+              : wanted.length
+                ? t("正在载入事件…", "Loading the events…")
+                : t("先在右边选故事", "Pick stories on the right")}
+          </h2>
+          <p>
+            {t(
+              "勾选想看的主线和活动，关系网和时间轴只由这些故事组成；也可以输入角色名，一次选上 TA 出场的全部故事。",
+              "Tick the main-story chapters and events you want: the network and its timeline are made of those alone. Or type a name to add every story they appear in.",
+            )}
+          </p>
+        </div>
+      </section>
+      <aside className="side-panel" aria-label={t("选故事", "Pick stories")}>
+        <div className="workbench-context">
+          <a href="#" aria-label={t("返回首页", "Back to home")}>
+            <Orbit size={17} />
+            <span>{t("方舟关系图谱", "Arknights SNA")}</span>
+          </a>
+          <LangSwitch />
+        </div>
+        <div className="sidebar-page" data-pane="pick">
+          <StoryPicker {...picker} />
+        </div>
+      </aside>
+    </main>
+  );
+}
 function Loaded({
   core,
   ix,
@@ -95,13 +192,22 @@ function Loaded({
   settings,
   setSettings,
   onToast,
-}: Parameters<typeof FullStory>[0] & { ix: FullIndex }) {
+  picker,
+}: Props & { ix: FullIndex; picker?: Picker }) {
   const language = useLang();
   const n = ix.n;
+  const custom = !!picker;
+  // The custom table steps through events; the full table through stories.
+  const steps = ix.steps;
   const [scope, setScope] = useState<Scope>("all");
   const [cur, setCur] = useState(n - 1);
   const [playing, setPlaying] = useState(false);
-  const [panelTab, setPanelTab] = useState<Tab>("stories");
+  const [panelTab, setPanelTab] = useState<Tab>(custom ? "pick" : "stories");
+  // A new choice of stories opens at its end.
+  useEffect(() => {
+    setPlaying(false);
+    setCur(n - 1);
+  }, [ix]);
   const [selected, setSelected] = useState<string | null>(focus !== undefined ? nodeId(focus) : null);
   const [selectedEdge, setSelectedEdge] = useState<string | null>(pair ? edgeId(pair[0], pair[1]) : null);
   const [query, setQuery] = useState(""),
@@ -115,7 +221,7 @@ function Loaded({
   const [statsOpen, setStatsOpen] = useState(false);
   const metaOf = (t0: number) => core.manifest.stories[ix.data.stories[t0]];
   // Each story's network is computed once; the graph follows the slider a beat behind, so dragging stays smooth.
-  const cache = useMemo(() => fullCache(core, ix), [core, ix]);
+  const cache = useMemo(() => fullCache(core, ix, custom ? 160 : Infinity), [core, ix, custom]);
   const shown = useDeferredValue(cur);
   const full = useMemo(() => cache(n - 1, scope, false), [cache, scope]);
   // Betweenness is slow on a thousand people: it is filled in once the timeline has stood still for a moment.
@@ -133,7 +239,8 @@ function Loaded({
   );
   const scoredById = useMemo(() => new Map(scored.nodes.map((x) => [x.id, x])), [scored]);
   useEffect(() => {
-    // Fill the cache while the page is idle, latest stories first.
+    // Fill the cache while the page is idle, latest stories first; thousands of event steps are computed as reached.
+    if (custom) return;
     let t0 = n - 1,
       handle = 0;
     const idle = (cb: () => void) =>
@@ -194,22 +301,39 @@ function Loaded({
     const sorted = nodes.map((x) => x.messages).sort((a, b) => b - a);
     return sorted[SHOWN - 1];
   };
+  // The network the filters below were last set for: a custom table is laid out only once they follow a new choice.
+  const [applied, setApplied] = useState<typeof full | null>(null);
   useEffect(() => {
     const wanted = [focus, ...(pair ?? [])].map((p) =>
       p === undefined ? Infinity : (full.nodes.find((x) => x.id === nodeId(p))?.messages ?? Infinity),
     );
-    setSettings((s) => ({ ...s, mode: "network", minMessages: Math.min(firstMin(full.nodes), ...wanted), minWeight: 0, locked: false }));
+    setSettings((s) => ({
+      ...s,
+      mode: custom ? s.mode : "network",
+      minMessages: Math.min(firstMin(full.nodes), ...wanted),
+      minWeight: 0,
+      locked: false,
+    }));
     setResetKey((k) => k + 1);
+    setApplied(full);
   }, [full]);
   useEffect(() => {
+    const hash = custom ? customHash : fullStoryHash;
     const target = selectedEdge
-      ? fullStoryHash(selectedEdge.split("-").map(personOf) as [number, number])
+      ? hash(selectedEdge.split("-").map(personOf) as [number, number])
       : selected
-        ? fullStoryHash(personOf(selected))
-        : fullStoryHash();
+        ? hash(personOf(selected))
+        : hash();
     if (location.hash !== target) history.replaceState(null, "", target);
   }, [selected, selectedEdge]);
   const go = useCallback((v: number) => setCur(Math.max(0, Math.min(n - 1, Math.round(v)))), [n]);
+  const seekStep = useCallback(
+    (v: number) => {
+      setPlaying(false);
+      go(v);
+    },
+    [go],
+  );
   useEffect(() => {
     if (!playing) return;
     const timer = setInterval(() => {
@@ -220,9 +344,9 @@ function Loaded({
         }
         return c + 1;
       });
-    }, 900);
+    }, steps ? 350 : 900);
     return () => clearInterval(timer);
-  }, [playing, n]);
+  }, [playing, n, steps]);
   const play = () => {
     if (playing) return setPlaying(false);
     if (cur >= n - 1) go(0);
@@ -257,7 +381,13 @@ function Loaded({
     addEventListener("keydown", handler);
     return () => removeEventListener("keydown", handler);
   }, [go]);
-  const layoutBase = useMemo(() => full.nodes.filter((x) => x.messages >= settings.minMessages), [full, settings.minMessages]);
+  const inMessages = useMemo(() => full.nodes.filter((x) => x.messages >= settings.minMessages), [full, settings.minMessages]);
+  const chordCut = settings.mode === "chord" && inMessages.length > CHORD;
+  const layoutBase = useMemo(() => {
+    if (!chordCut) return inMessages;
+    const keep = new Set([...inMessages].sort((a, b) => b.messages - a.messages).slice(0, CHORD).map((x) => x.id));
+    return inMessages.filter((x) => keep.has(x.id));
+  }, [inMessages, chordCut]);
   const layoutIds = useMemo(() => new Set(layoutBase.map((x) => x.id)), [layoutBase]);
   const layoutBaseEdges = useMemo(
     () => full.edges.filter((e) => layoutIds.has(e.source) && layoutIds.has(e.target)),
@@ -268,17 +398,40 @@ function Loaded({
     () => dataset.nodes.filter((x) => layoutIds.has(x.id) && (community < 0 || x.community === community)),
     [dataset, layoutIds, community],
   );
-  const hiddenByMessages = full.nodes.length - layoutBase.length;
+  const hiddenByMessages = full.nodes.length - inMessages.length;
   // The smallest prepared layout that holds everyone shown (the main-story or events filter shows a subset of it).
   const shownCount = useMemo(
     () => full.nodes.reduce((m, x) => (x.messages >= settings.minMessages ? m + 1 : m), 0),
     [full, settings.minMessages],
   );
+  const lastFixed = useRef<Map<string, { x: number; y: number }> | undefined>(undefined);
   const fixed = useMemo(() => {
+    // The custom table is laid out for the chosen stories: each connected group by its own forces, started from
+    // the full table's places, the groups packed side by side. A very large choice keeps the prepared places.
+    if (custom) {
+      // A new choice first renders with the last choice's filters; its layout waits for the filters to follow.
+      const last = lastFixed.current;
+      if (applied !== full && last && layoutBase.every((x) => last.has(x.id))) return last;
+      const all = layouts[layouts.length - 1]?.[1];
+      if (layoutBase.length <= LIVE) return (lastFixed.current = packedLayout(layoutBase, layoutBaseEdges, all));
+      if (!all || !layoutBase.length || !layoutBase.every((x) => all.has(x.id))) return undefined;
+      const pts = layoutBase.map((x) => all.get(x.id)!);
+      const q = (v: number[], f: number) => v[Math.round(f * (v.length - 1))];
+      const xs = pts.map((p) => p.x).sort((a, b) => a - b),
+        ys = pts.map((p) => p.y).sort((a, b) => a - b);
+      const [x0, x1, y0, y1] = [q(xs, 0.02), q(xs, 0.98), q(ys, 0.02), q(ys, 0.98)];
+      const k = Math.min(4, 860 / Math.max(1, x1 - x0), 620 / Math.max(1, y1 - y0));
+      const cx = (x0 + x1) / 2,
+        cy = (y0 + y1) / 2;
+      return new Map(layoutBase.map((x) => {
+        const p = all.get(x.id)!;
+        return [x.id, { x: 500 + (p.x - cx) * k, y: 380 + (p.y - cy) * k }] as const;
+      }));
+    }
     const ids = layoutBase.map((x) => x.id);
     const fits = layouts.find(([k, map]) => k >= shownCount && ids.every((id) => map.has(id)));
     return (fits ?? layouts[layouts.length - 1])?.[1];
-  }, [layouts, layoutBase, shownCount]);
+  }, [layouts, layoutBase, layoutBaseEdges, shownCount, custom, applied, full]);
   const baseEdges = useMemo(() => {
     const ids = new Set(baseNodes.map((x) => x.id));
     return dataset.edges.filter((e) => ids.has(e.source) && ids.has(e.target) && e.weight >= settings.minWeight);
@@ -350,17 +503,19 @@ function Loaded({
     setSettings((s) => ({ ...s, minMessages: 0, minWeight: 0, mode: "network" }));
     clearDetails();
   };
-  const title = t("全剧情总表", "The full story");
+  const title = custom ? t("自定义表", "Custom table") : t("全剧情总表", "The full story");
   const scopeName = (s: Scope) =>
     s === "all" ? t("主线 + 活动", "Main story + events") : s === "main" ? t("主线", "Main story") : t("活动", "Events");
   const storyLabel = (t0: number) => {
     const meta = metaOf(t0);
-    return `${archiveCode(meta)} · ${archiveTitle(meta)}`;
+    if (!meta) return "";
+    return steps ? `${archiveTitle(meta)} · ${steps[t0]?.[2] ?? ""}` : `${archiveCode(meta)} · ${archiveTitle(meta)}`;
   };
-  const position = (t0: number) => t(`第 ${t0 + 1} / ${n} 个故事`, `story ${t0 + 1} of ${n}`);
+  const position = (t0: number) =>
+    steps ? t(`第 ${t0 + 1} / ${n} 个事件`, `event ${t0 + 1} of ${n}`) : t(`第 ${t0 + 1} / ${n} 个故事`, `story ${t0 + 1} of ${n}`);
   const doExport = () => {
     try {
-      exportGraph(settings, { id: "fullstory", title });
+      exportGraph(settings, { id: custom ? "custom" : "fullstory", title });
       onToast(t("已导出 SVG 图片", "SVG image exported"));
     } catch {
       onToast(t("导出未完成，请重新打开图谱后重试", "Export failed. Reopen the graph and try again"));
@@ -382,9 +537,13 @@ function Loaded({
           ? [t("顺从", "Submissive"), t("中性", "Neutral"), t("主导", "Dominant")].map((l, i) => [l, scaleColors.power[i]])
           : null;
   // Main-story chapters split the timeline, as scenes do in a story.
+  // In the custom table each story starts a stretch of events instead.
   const chapters = useMemo(
-    () => ix.category.flatMap((c, t0) => (c === "主线" && t0 > 0 ? [t0 + 1] : [])),
-    [ix],
+    () =>
+      steps
+        ? ix.data.stories.flatMap((s, t0) => (t0 > 0 && s !== ix.data.stories[t0 - 1] ? [t0 + 1] : []))
+        : ix.category.flatMap((c, t0) => (c === "主线" && t0 > 0 ? [t0 + 1] : [])),
+    [ix, steps],
   );
   const formedAt = useMemo(() => {
     const out = new Array(n).fill(0),
@@ -417,7 +576,12 @@ function Loaded({
   const nodeOf = (id: string) => byId.get(id) ?? fullById.get(id);
   const detailNode = selected ? nodeOf(selected) : null;
   const tabs: [Tab, string, typeof Orbit, string | number | null][] = [
-    ["stories", t("故事", "Stories"), ListTree, n],
+    ...(custom
+      ? ([
+          ["pick", t("选故事", "Pick"), ListChecks, picker!.chosen.length],
+          ["events", t("事件", "Events"), ListTree, n],
+        ] as [Tab, string, typeof Orbit, number][])
+      : ([["stories", t("故事", "Stories"), ListTree, n]] as [Tab, string, typeof Orbit, number][])),
     ["nodes", t("角色", "Cast"), Orbit, dataset.nodes.length],
     ["settings", t("设置", "Display"), SlidersHorizontal, null],
   ];
@@ -455,12 +619,16 @@ function Loaded({
                 <ArrowLeft size={13} /> {t("剧情目录", "Stories")}
               </a>
               <span>/</span>
-              <span>{t("总览 · ", "Overview · ") + scopeName(scope)}</span>
+              <span>
+                {custom
+                  ? t(`自定义 · 已选 ${picker!.chosen.length} 个故事`, `Custom · ${plural("story", picker!.chosen.length, "stories")} chosen`)
+                  : t("总览 · ", "Overview · ") + scopeName(scope)}
+              </span>
             </div>
             <h1>{title}</h1>
             <p>
               <span className="heading-code">
-                {t("总览", "Overview")}
+                {custom ? t("自定义", "Custom") : t("总览", "Overview")}
                 <i />
               </span>
               {ego && nodeOf(egoCenter!)
@@ -470,7 +638,17 @@ function Loaded({
                     `${plural("character", visibleNodes.length)} · ${plural("relation", visibleEdges.length)}`,
                   )}
               <i />
-              {cur >= n - 1 ? t("全部剧情结束时", "after every story") : t("截至 ", "as of ") + storyLabel(cur)}
+              {cur >= n - 1
+                ? custom
+                  ? t("所选故事结束时", "after the chosen stories")
+                  : t("全部剧情结束时", "after every story")
+                : t("截至 ", "as of ") + storyLabel(cur)}
+              {chordCut && (
+                <>
+                  <i />
+                  {t(`环形图只画台词最多的 ${CHORD} 人`, `the ring shows the ${CHORD} with most lines`)}
+                </>
+              )}
             </p>
           </div>
           <div className="view-switch" role="group" aria-label={t("视图", "View")}>
@@ -498,7 +676,7 @@ function Loaded({
                 <option value={2}>{t("再往外一层", "Two steps out")}</option>
               </Select>
             )}
-            <Select
+            {!custom && <Select
               aria-label={t("剧情分类", "Story type")}
               value={scope}
               onChange={(e) => {
@@ -510,7 +688,7 @@ function Loaded({
               <option value="all">{t("全部", "All")}</option>
               <option value="main">{t("主线", "Main story")}</option>
               <option value="event">{t("活动", "Events")}</option>
-            </Select>
+            </Select>}
           </div>
           <Graph
             nodes={visibleNodes}
@@ -532,6 +710,7 @@ function Loaded({
             resetKey={resetKey}
             lite
             fixed={fixed}
+            follow={custom}
           />
           {!visibleNodes.length && (
             <div className="empty-graph quiet-empty">
@@ -670,7 +849,7 @@ function Loaded({
         </section>
         <aside className="side-panel" aria-label={t("图谱侧栏", "Graph sidebar")}>
           {!compact && context}
-          <div className="sidebar-tabs three" role="tablist" aria-label={t("侧栏", "Sidebar")}>
+          <div className={"sidebar-tabs " + (custom ? "four" : "three")} role="tablist" aria-label={t("侧栏", "Sidebar")}>
             {tabs.map(([key, label, Icon, count], i) => (
               <button
                 key={key}
@@ -711,6 +890,15 @@ function Loaded({
               <>
               {compact && context}
               <Controls
+                layoutFixed={!!fixed && settings.mode === "network"}
+                layoutNote={
+                  custom
+                    ? t(
+                        "自定义表的位置按所选故事自动排布：互有关系的人聚成一组，各组并排摆放，所以这里没有布局选项。想换个看法，可以切到上方的「关系圈」或「环形图」。",
+                        "The custom table lays itself out for the chosen stories: people who relate form a group and the groups sit side by side, so there are no layout options here. For another view, switch to Circle or Chord above.",
+                      )
+                    : undefined
+                }
                 settings={shownSettings}
                 maxMessages={maxMessages}
                 update={update}
@@ -750,10 +938,15 @@ function Loaded({
                     <div className="fs-turns">
                       <h3 className="mini-heading">{t("转折", "Turns")}</h3>
                       <p>
-                        {t(
-                          "这个故事里的关系和此前明显不同，截至值从这里重新开始算。",
-                          "The relation in this story breaks clearly from the stories before; the value restarts here.",
-                        )}
+                        {custom
+                          ? t(
+                              "在所选的故事里，友善度在这里由正转负或由负转正。",
+                              "Among the chosen stories, affiliation crosses between friendly and hostile here.",
+                            )
+                          : t(
+                              "在这个故事里，这段关系和此前相比出现了明显转折。",
+                              "In this story the relation breaks clearly from the stories before.",
+                            )}
                       </p>
                       {marks.map(([x, y, s]) => (
                         <button key={x + "-" + s} className="text-button" onClick={() => timeline.onSeek(s + 1)}>
@@ -767,12 +960,21 @@ function Loaded({
             ) : detailNode ? (
               <div className="detail-scroll" key={detailNode.id}>
                 <NodeDetail
+                  mbti={core.people.mbti?.[String(personOf(detailNode.id))]}
+                  mbtiSample={core.people.sample}
+                  mbtiReady={core.manifest.info.mbti}
                   node={scoredById.get(detailNode.id) ?? byId.get(detailNode.id) ?? { ...detailNode, degree: 0, betweenness: 0 }}
                   graphEdges={dataset.edges}
                   byId={byId}
                   communities={communities}
                   avatar={core.media.avatars[String(personOf(detailNode.id))]}
-                  where={cur >= n - 1 ? t("全部剧情结束时", "after every story") : storyLabel(cur)}
+                  where={
+                    cur >= n - 1
+                      ? custom
+                        ? t("所选故事结束时", "after the chosen stories")
+                        : t("全部剧情结束时", "after every story")
+                      : storyLabel(cur)
+                  }
                   personHref={personHash(personOf(detailNode.id))}
                   onBack={() => setSelected(null)}
                   onSelect={choose}
@@ -784,6 +986,10 @@ function Loaded({
                   }}
                 />
               </div>
+            ) : panelTab === "pick" && picker ? (
+              <StoryPicker {...picker} now={ix.data.stories[cur]} />
+            ) : panelTab === "events" && steps ? (
+              <CustomEvents core={core} ix={ix} cur={cur} onSeek={seekStep} onPerson={(p) => choose(nodeId(p))} />
             ) : panelTab === "stories" ? (
               <>
                 <div className="panel-heading">
@@ -795,8 +1001,8 @@ function Loaded({
                   </h2>
                   <p>
                     {t(
-                      "按剧情年代排列。点一个故事，关系网停在它结束时；每段关系取到这里为止各故事的值（按事件多少加权），遇到转折从转折处重新算。",
-                      "In story order. Click a story and the network stops where it ends; each relation takes its values up to here, weighted by events, and restarts at a turn.",
+                      "主线和活动按剧情年代排列，干员密录不在时间轴上。点一个故事，关系网停在它结束时；每段关系是它在那时的状态，由之前的剧情一路累积而来。",
+                      "The main story and the events in story order; operator records are not on the timeline. Click a story and the network stops where it ends; each relation is where it stands then, carried over from every story before.",
                     )}
                   </p>
                 </div>
