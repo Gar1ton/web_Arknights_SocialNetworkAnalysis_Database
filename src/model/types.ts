@@ -71,6 +71,15 @@ export interface Persona {
 export interface Mbti {
   t: string;
   a: [string, string, number][];
+  /**
+   * Story by story (main story and events, in story order), when there are two or more: [story index, that story's
+   * own reading on EI, SN, TF, JP (null = not rated there), the running score on EI, SN, TF, JP, the running type].
+   * Scores run −1 (E, S, T, J) … +1 (I, N, F, P).
+   */
+  h?: [number, ...(number | null)[], string][];
+  /** One line on the character's personality, shown under the name, and a paragraph on how the letters came about. */
+  l?: string;
+  d?: string;
 }
 export interface People {
   people: PersonRow[];

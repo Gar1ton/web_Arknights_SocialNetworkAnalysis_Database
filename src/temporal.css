@@ -1506,3 +1506,8 @@
 .thanks-names span { color: #dccbc0; }
 .thanks-row { display: grid; gap: 0.25rem; }
 .thanks-row + .thanks-row { margin-top: 0.5rem; }
+/* MbtiLines: the four MBTI dimensions story by story; the band is where a letter stays X. */
+.mbti-lines-band {
+  fill: #a8949f;
+  opacity: 0.08;
+}

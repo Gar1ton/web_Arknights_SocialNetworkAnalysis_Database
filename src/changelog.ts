@@ -12,6 +12,20 @@ export const changelog: {
   bilibili?: Thanks[];
 }[] = [
   {
+    date: "2026-12-10",
+    title: ["性格介绍与性格类型走势", "Personality notes and type trends"],
+    items: [
+      [
+        "为 972 位角色新增性格介绍：名字下方一句概括，性格类型（MBTI）卡片中一段说明。收录范围为至少一项倾向明显、台词不少于 30 句的角色。",
+        "Personality notes for 972 characters: one line under the name and a paragraph in the personality type (MBTI) card. Characters with at least one clear lean and 30 or more lines are covered.",
+      ],
+      [
+        "角色页新增“性格类型在各段剧情里的变化”图，按剧情年代给出四个维度的逐段读数与累计走势，位于友善度走势图上方。",
+        "Character pages gain a chart of the personality type story by story: each dimension's reading per story and its running value, in story order, above the affiliation chart.",
+      ],
+    ],
+  },
+  {
     date: "2026-12-07",
     title: ["第五版数据（r5.1）", "Data release 5 (r5.1)"],
     items: [

@@ -569,3 +569,12 @@
   position: relative;
   top: -0.125rem;
 }
+/* MBTI brief: a paragraph on how the letters came about, under the four bars. */
+.mbti-brief {
+  margin: 0.875rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.875rem;
+  line-height: 1.85;
+  color: #d8c6cf;
+}

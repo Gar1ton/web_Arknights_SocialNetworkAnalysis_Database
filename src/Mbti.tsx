@@ -17,6 +17,8 @@ const AXES: [string, string, Text, Text, Text, Text][] = [
     ["偏好保持弹性、随机应变，愿意对新信息保持开放", "Prefers flexibility and adapting, open to new information"]],
 ];
 const tx = (x: [string, string]) => t(x[0], x[1]);
+/** The four dimensions' poles as chart labels, left pole first, e.g. ["E 外倾", "I 内倾"]. */
+export const mbtiPoles = (): [string, string][] => AXES.map(([l, r, ln, rn]) => [`${l} ${tx(ln)}`, `${r} ${tx(rn)}`]);
 /** The four temperament groups by their middle letters, in the colours personality-type sites commonly use. */
 const ROLES: Record<string, { name: Text; color: string }> = {
   NT: { name: ["分析家", "Analyst"], color: "#88619a" },
@@ -117,6 +119,11 @@ export default function MbtiCard({
       )}
       {!compact && (
         <>
+          {mbti.d && (
+            <p className="mbti-brief" lang="zh-CN">
+              {mbti.d}
+            </p>
+          )}
           <details className="kind-legend mbti-legend">
             <summary>{t("八项倾向说明", "The eight preferences")}</summary>
             <ul>
@@ -134,8 +141,8 @@ export default function MbtiCard({
           </details>
           <p className="figure-note">
             {t(
-              "横条越长，表示该维度的倾向越明显；灰色字母 X 表示两端差异不显著。本读数由大模型依据剧情台词推断，并非官方设定。",
-              "The longer the bar, the clearer the lean on that dimension; a grey X means no clear lean either way. Inferred by a language model from the dialogue, not official lore.",
+              `横条越长，表示该维度的倾向越明显；灰色字母 X 表示两端差异不显著。本读数由大模型依据剧情台词推断${mbti.d ? "，介绍文字由大模型根据判断时写下的理由整理" : ""}，并非官方设定。`,
+              `The longer the bar, the clearer the lean on that dimension; a grey X means no clear lean either way. Inferred by a language model from the dialogue${mbti.d ? ", and the text written by a language model from the reasons it gave" : ""}; not official lore.`,
             )}
           </p>
         </>

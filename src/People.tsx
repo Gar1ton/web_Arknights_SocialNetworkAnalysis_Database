@@ -7,7 +7,7 @@ import Select from "./Select";
 import { IndexSwitch } from "./Library";
 import { archiveCode, archiveTitle, avatarUrl, categories, categoryName, dataVersion } from "./archives";
 import { octantName, octantKeys, octants } from "./data";
-import MbtiCard from "./Mbti";
+import MbtiCard, { mbtiPoles } from "./Mbti";
 import PairTable, { BpChips, KindChip, tx, usePairs } from "./PairTable";
 import { locale, plural, t } from "./i18n";
 import { type Settings, showcaseFlow } from "./settings";
@@ -16,7 +16,7 @@ import { BEN, OBS, POW, SUB, TYPE, type FinalRow, type StoryMeta } from "./model
 import { storyAtQueue } from "./model/model";
 import { toHundred } from "./model/atlas";
 import { personAlt, personName, scopeName, type Catalog } from "./model/catalog";
-import { StoryLines, type StoryPoint, TraitLine } from "./charts";
+import { MbtiLines, type MbtiStep, StoryLines, type StoryPoint, TraitLine } from "./charts";
 import { personHash, storyHash } from "./routes";
 const PAGE = 48;
 const CATEGORY_COLOR: Record<string, string> = { 主线: "#d3a6a0", 活动: "#7fa9a5", 密录: "#8796b8" };
@@ -351,6 +351,13 @@ function Profile({
   };
   // Operator records stay off the timelines: they are listed below, not drawn in the charts.
   const onLine = (i: number) => stories[i].category !== "密录";
+  const mbtiHistory = (core.people.mbti?.[String(p)]?.h ?? []).filter((h) => stories[h[0]] && onLine(h[0]));
+  const mbtiSteps: MbtiStep[] = mbtiHistory.map((h) => ({
+    ...storyPoint(stories[h[0]]),
+    read: h.slice(1, 5) as (number | null)[],
+    run: h.slice(5, 9) as number[],
+    type: h[9] as string,
+  }));
   const per = storySet.map((i) => ({
     i,
     given: mean(rows.filter((f) => f[0] === i && f[OBS] === p)),
@@ -396,9 +403,9 @@ function Profile({
               </>
             )}
           </h1>
-          {persona?.d && (
+          {(persona?.d || core.people.mbti?.[String(p)]?.l) && (
             <p className="person-description" lang="zh-CN">
-              {persona.d}
+              {persona?.d || core.people.mbti?.[String(p)]?.l}
             </p>
           )}
         </div>
@@ -431,6 +438,22 @@ function Profile({
           <KindList core={core} p={p} partners={partners.map((x) => x.u)} />
         </article>
       </section>
+      {mbtiSteps.length > 1 && (
+        <section className="person-section">
+          <h2 className="section-title">{t("性格类型在各段剧情里的变化", "Personality type story by story")} <small>MBTI</small></h2>
+          <MbtiLines
+            rows={mbtiSteps}
+            poles={mbtiPoles()}
+            onPick={(i) => (location.hash = storyHash(stories[mbtiHistory[i][0]].id, p))}
+          />
+          <p className="figure-note">
+            {t(
+              `横轴是 TA 有读数的 ${mbtiSteps.length} 段主线与活动，按剧情年代排列（干员密录不列入）。四行各是一个维度，左侧字母在上、右侧字母在下。淡点和细线是每段剧情单独的判断，粗线是到这段为止的累计判断；粗线落在中间浅色带内时，这个字母记为 X。上方的结果在此之后还并入了干员密录和官方档案，所以可能与粗线终点略有不同。悬停查看，点击打开那段剧情并选中 TA。`,
+              `Across: the ${mbtiSteps.length} main-story chapters and events with a reading for them, in story order (operator records left out). Each row is one dimension, left letter at the top, right letter at the bottom. Faint dots and the thin line are each story's own reading; the bold line is the running reading up to that story, and inside the pale middle band the letter stays X. The result above also takes in the operator records and the official file, so it can differ a little from where the bold line ends. Hover to read, click to open the story with them selected.`,
+            )}
+          </p>
+        </section>
+      )}
       {per.filter((r) => onLine(r.i)).length > 1 && (
         <section className="person-section">
           <h2 className="section-title">{t("在各段剧情里的友善度", "Affiliation story by story")}</h2>

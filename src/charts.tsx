@@ -703,3 +703,162 @@ export function StoryLines({
     </div>
   );
 }
+/** One story on an MbtiLines chart: its column, that story's own reading and the running score per axis. */
+export interface MbtiStep extends Omit<StoryPoint, "given" | "got"> {
+  /** That story's own reading per axis, −1 (left pole) … +1 (right pole); null where the axis was not rated. */
+  read: (number | null)[];
+  /** The running score over the stories so far, same scale. */
+  run: number[];
+  /** The running type, X where an axis leans less than ±0.22. */
+  type: string;
+}
+const MBTI_LINE = "#dba0b0";
+/**
+ * Four rows, one per MBTI dimension, over the stories in story order. The left pole is at the top of each row.
+ * Faint dots and a thin line are each story's own reading, the bold line the running score up to that story; the
+ * pale band around the middle is where the letter stays X. The category strip is under the last row. Hover reads
+ * a story, click opens it.
+ */
+export function MbtiLines({
+  rows,
+  poles,
+  onPick,
+}: {
+  rows: MbtiStep[];
+  /** Per axis: the left and right pole as shown, e.g. ["E 外倾", "I 内倾"]. */
+  poles: [string, string][];
+  onPick: (i: number) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(720);
+  const [hover, setHover] = useState<number | null>(null);
+  const [tip, setTip] = useState<Readout>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.max(280, e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // room on the left for the longest pole label (about 6 px per Latin letter, 10 px per Chinese one at 10 px)
+  const L = 14 + Math.max(...poles.flat().map((s) => [...s].reduce((w, c) => w + (c.charCodeAt(0) > 255 ? 10 : 6), 0))),
+    R = 10,
+    T = 6,
+    ROW = 58,
+    GAP = 10,
+    STRIP = 6,
+    B = 24;
+  const H = T + 4 * ROW + 3 * GAP + B;
+  const n = rows.length;
+  const step = (width - L - R) / Math.max(1, n);
+  const sx = (i: number) => L + step * (i + 0.5);
+  const top = (a: number) => T + a * (ROW + GAP);
+  const sy = (a: number, v: number) => top(a) + ((1 + v) / 2) * ROW;
+  const bottom = top(3) + ROW;
+  const ticks: { i: number; text: string }[] = [];
+  let lastX = -Infinity;
+  rows.forEach((r, i) => {
+    if (r.tick && sx(i) - lastX >= 22) {
+      ticks.push({ i, text: r.tick });
+      lastX = sx(i);
+    }
+  });
+  const lean = (a: number, v: number) => {
+    const pole = poles[a][v < 0 ? 0 : 1];
+    return `${pole} ${Math.round(50 + 50 * Math.abs(v))}%`;
+  };
+  const at = (e: { clientX: number; currentTarget: SVGSVGElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const i = Math.floor((e.clientX - r.left - L) / step);
+    return i >= 0 && i < n ? i : null;
+  };
+  return (
+    <div className="story-lines mbti-lines" ref={box}>
+      <svg
+        width={width}
+        height={H}
+        viewBox={`0 0 ${width} ${H}`}
+        role="img"
+        aria-label={t("性格类型在各段剧情里的变化", "Personality type story by story")}
+        onPointerMove={(e) => {
+          const i = at(e);
+          setHover(i);
+          if (i === null) return setTip(null);
+          const r = rows[i];
+          const b = e.currentTarget.getBoundingClientRect();
+          setTip({
+            x: e.clientX - b.left,
+            y: e.clientY - b.top - 14,
+            lines: [
+              <b key="t">{r.label}</b>,
+              <small key="c">{r.code}</small>,
+              <span key="ty">
+                {t("到这段为止", "So far")} <b>{r.type}</b>
+              </span>,
+              ...poles.map((_, a) => (
+                <span key={a}>
+                  <i style={{ background: MBTI_LINE }} />
+                  {lean(a, r.run[a])}
+                  <small>
+                    {" · "}
+                    {r.read[a] === null ? t("本段未判断", "not rated here") : t(`本段 ${lean(a, r.read[a]!)}`, `here ${lean(a, r.read[a]!)}`)}
+                  </small>
+                </span>
+              )),
+              <small key="k">{t("点击打开这段剧情", "Click to open this story")}</small>,
+            ],
+          });
+        }}
+        onPointerLeave={() => {
+          setHover(null);
+          setTip(null);
+        }}
+        onClick={(e) => {
+          const i = at(e);
+          if (i !== null) onPick(i);
+        }}
+      >
+        {hover !== null && <rect x={sx(hover) - step / 2} y={T} width={step} height={bottom - T + STRIP + 2} className="story-lines-hover" />}
+        {poles.map(([l, r], a) => {
+          const read = pathOf(rows.map((s, i) => (s.read[a] === null ? null : [sx(i), sy(a, s.read[a]!)])));
+          const run = pathOf(rows.map((s, i) => [sx(i), sy(a, s.run[a])]));
+          return (
+            <g key={a}>
+              <rect x={L} y={sy(a, -0.22)} width={width - L - R} height={sy(a, 0.22) - sy(a, -0.22)} className="mbti-lines-band" />
+              <line x1={L} x2={width - R} y1={top(a)} y2={top(a)} className="chart-grid" />
+              <line x1={L} x2={width - R} y1={top(a) + ROW} y2={top(a) + ROW} className="chart-grid" />
+              <line x1={L} x2={width - R} y1={sy(a, 0)} y2={sy(a, 0)} className="chart-zero" strokeDasharray="2 3" />
+              <text x={L - 8} y={top(a) + 9} textAnchor="end" className="story-lines-axis">{l}</text>
+              <text x={L - 8} y={top(a) + ROW - 2} textAnchor="end" className="story-lines-axis">{r}</text>
+              <g stroke={MBTI_LINE} fill="none">
+                <path d={read} strokeWidth={1} opacity={0.3} />
+                <path d={run} strokeWidth={2.2} strokeLinejoin="round" strokeLinecap="round" />
+              </g>
+              {rows.map((s, i) =>
+                s.read[a] === null ? null : (
+                  <circle
+                    key={i}
+                    cx={sx(i)}
+                    cy={sy(a, s.read[a]!)}
+                    r={hover === i ? 3.6 : 2.2}
+                    fill={MBTI_LINE}
+                    opacity={hover === null || hover === i ? 0.6 : 0.3}
+                  />
+                ),
+              )}
+            </g>
+          );
+        })}
+        {rows.map((r, i) => (
+          <rect key={i} x={L + step * i + 0.5} y={bottom + 4} width={Math.max(1, step - 1)} height={STRIP} fill={r.color} opacity={0.7} />
+        ))}
+        {ticks.map(({ i, text }) => (
+          <text key={i} x={sx(i)} y={bottom + 4 + STRIP + 11} textAnchor="middle" className="story-lines-tick">
+            {text}
+          </text>
+        ))}
+      </svg>
+      <Tip tip={tip} />
+    </div>
+  );
+}
